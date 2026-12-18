@@ -189,14 +189,11 @@ DCL_HOOK_FUNC(int, pthread_attr_destroy, void *target) {
         return res;
 
     LOGV("pthread_attr_destroy\n");
-    if (should_unmap_zygisk) {
+    // With remote-CSOLoader injection there is no dlopen handle, so the loader simply stays
+    // resident (no soinfo either way). The dlclose self-unload runs only on the legacy path.
+    if (should_unmap_zygisk && self_handle != nullptr) {
         unhook_functions();
-        if (should_unmap_zygisk) {
-            // Because both `pthread_attr_destroy` and `dlclose` have the same function signature,
-            // we can use `musttail` to let the compiler reuse our stack frame and thus
-            // `dlclose` will directly return to the caller of `pthread_attr_destroy`.
-            [[clang::musttail]] return dlclose(self_handle);
-        }
+        [[clang::musttail]] return dlclose(self_handle);
     }
 
     return res;

@@ -18,6 +18,6 @@ target_link_libraries(zygisk cxx::cxx log common lsplt_static phmap csoloader)
 aux_source_directory(ptracer PTRACER_SRC_LIST)
 add_executable(libzygisk_ptrace.so ${PTRACER_SRC_LIST})
 target_include_directories(libzygisk_ptrace.so PRIVATE include)
-target_link_libraries(libzygisk_ptrace.so cxx::cxx log common)
+target_link_libraries(libzygisk_ptrace.so cxx::cxx log common remoteloader)
 
 add_subdirectory(external)

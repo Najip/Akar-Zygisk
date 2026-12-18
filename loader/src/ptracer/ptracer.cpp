@@ -17,6 +17,7 @@
 #include <cinttypes>
 
 #include "utils.hpp"
+#include "rl_wrap.h"
 
 bool inject_on_main(int pid, const char *lib_path) {
     LOGI("injecting %s to zygote %d", lib_path, pid);
@@ -84,74 +85,16 @@ bool inject_on_main(int pid, const char *lib_path) {
         // restore entry address
         if (!write_proc(pid, (uintptr_t) addr_of_entry_addr, &entry_addr, sizeof(entry_addr))) return false;
 
-        // backup registers
+        // backup registers for restore after injection
         memcpy(&backup, &regs, sizeof(regs));
-        map = MapInfo::Scan(std::to_string(pid));
-        auto local_map = MapInfo::Scan();
-        auto libc_return_addr = find_module_return_addr(map, "libc.so");
-        LOGD("libc return addr %p", libc_return_addr);
 
-        // call dlopen
-        auto dlopen_addr = find_func_addr(local_map, map, "libdl.so", "dlopen");
-        if (dlopen_addr == nullptr) return false;
-        std::vector<long> args;
-        auto str = push_string(pid, regs, lib_path);
-        args.clear();
-        args.push_back((long) str);
-        args.push_back((long) RTLD_NOW);
-        auto remote_handle = remote_call(pid, regs, (uintptr_t) dlopen_addr, (uintptr_t) libc_return_addr, args);
-        LOGD("remote handle %p", (void *) remote_handle);
-        if (remote_handle == 0) {
-            LOGE("handle is null");
-            // call dlerror
-            auto dlerror_addr = find_func_addr(local_map, map, "libdl.so", "dlerror");
-            if (dlerror_addr == nullptr) {
-                LOGE("find dlerror");
-                return false;
-            }
-            args.clear();
-            auto dlerror_str_addr = remote_call(pid, regs, (uintptr_t) dlerror_addr, (uintptr_t) libc_return_addr, args);
-            LOGD("dlerror str %p", (void*) dlerror_str_addr);
-            if (dlerror_str_addr == 0) return false;
-            auto strlen_addr = find_func_addr(local_map, map, "libc.so", "strlen");
-            if (strlen_addr == nullptr) {
-                LOGE("find strlen");
-                return false;
-            }
-            args.clear();
-            args.push_back(dlerror_str_addr);
-            auto dlerror_len = remote_call(pid, regs, (uintptr_t) strlen_addr, (uintptr_t) libc_return_addr, args);
-            if (dlerror_len <= 0) {
-                LOGE("dlerror len <= 0");
-                return false;
-            }
-            std::string err;
-            err.resize(dlerror_len + 1, 0);
-            read_proc(pid, (uintptr_t) dlerror_str_addr, err.data(), dlerror_len);
-            LOGE("dlerror info %s", err.c_str());
+        // Map libzygisk.so into zygote via the custom remote ELF loader instead of dlopen, so
+        // the loader never gets a soinfo in the linker's solist. It resolves and calls
+        // entry(base, size); the loader uses the fixed TMP_PATH to reach the daemon socket.
+        if (!rl_inject_loader(pid, &regs, lib_path)) {
+            LOGE("remote loader injection failed");
             return false;
         }
-
-        // call dlsym(handle, "entry")
-        auto dlsym_addr = find_func_addr(local_map, map, "libdl.so", "dlsym");
-        if (dlsym_addr == nullptr) return false;
-        args.clear();
-        str = push_string(pid, regs, "entry");
-        args.push_back(remote_handle);
-        args.push_back((long) str);
-        auto injector_entry = remote_call(pid, regs, (uintptr_t) dlsym_addr, (uintptr_t) libc_return_addr, args);
-        LOGD("injector entry %p", (void*) injector_entry);
-        if (injector_entry == 0) {
-            LOGE("injector entry is null");
-            return false;
-        }
-
-        // call injector entry(handle, path)
-        args.clear();
-        args.push_back(remote_handle);
-        str = push_string(pid, regs, zygiskd::GetTmpPath().c_str());
-        args.push_back((long) str);
-        remote_call(pid, regs, injector_entry, (uintptr_t) libc_return_addr, args);
 
         // reset pc to entry
         backup.REG_IP = (long) entry_addr;
