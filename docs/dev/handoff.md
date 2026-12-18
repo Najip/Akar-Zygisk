@@ -152,17 +152,42 @@ real entry. See the reference write-up captured from YukiSU
 (`docs/yukizygisk-native-bootstrap.md` in that repo) for the resolver/handoff
 details.
 
-### Why it must be built from scratch
+### Strategy: adapt and replicate, do not copy
 
-YukiZygisk is **not** usable as a standalone `.ko`. It is welded into the YukiSU
-kernel fork (root runs only as the YukiSU LKM, CONFIG_KSU=m, GKI 2.0 / 5.10+); its
-daemon refuses any kernel that does not advertise YukiSU's native-bootstrap
-capability, and the exec-time AT_ENTRY replacement lives in that fork's kernel
-(`kernel/feature/yukizygisk/`). Using it would mean replacing official KernelSU with
-YukiSU, which also makes AkarZygisk redundant. So Taproot installs the exec hook
-itself from a loadable module on stock KSU.
+YukiZygisk cannot be lifted file-for-file into a standalone `.ko` — it is part of
+the YukiSU kernel, not a module. Evidence from the source:
+- `kernel/feature/yukizygisk/Kbuild` adds every object to `kernelsu-objs` (compiled
+  into the kernelsu core) and even wires its SELinux rules into `selinux/rules.o`.
+- the exec trigger is a `ksu_lsm_hook` on `selinux_bprm_committed_creds` (`exec.c`,
+  via `hook/lsm_hook.h` + `infra/hook_lifetime.h`) — KSU's own in-kernel LSM-hook
+  framework, not reachable from a loadable module.
+- it reads KSU-internal state: `ksu_is_safe_mode_requested`,
+  `ksu_export_uid_policy_snapshot`, `READ_ONCE(ksu_module_mounted)` (`main.c`), and
+  the userspace half demands YukiSU's `YZ_RUNTIME_CAP_NATIVE_LIBC_BOOTSTRAP_V1`.
+Using it as-is means shipping the YukiSU kernel, which makes AkarZygisk redundant.
 
-### Standalone approach
+So replicate the **technique** as Akar's own GPL code, crediting YukiSU/YukiZygisk
+in the source (understated, same tone as the ZN credit). Two halves:
+
+**Replicate** (the hard, KSU-independent core — their `injector.c`, `payload.c`,
+`early_native.c`, `native_stub.h`, `native_blob{32,64}.h`): the `AT_ENTRY`
+trampoline + freestanding resolver described above. It operates on the target's own
+memory/registers and is the reusable part — re-implement it, don't invent it.
+
+**Replace** (the KSU-integration glue — write our own):
+- *trigger*: instead of KSU's LSM-hook framework, install our own exec hook from the
+  `.ko` — a kprobe (candidates below), resolving unexported symbols via
+  `/proc/kallsyms` + lkmloader, the `rkpvb.ko` pattern we already ship.
+- *target decision*: drop the KSU safe-mode / uid-policy / module-mount reads;
+  Akar's own daemon decides who to inject.
+- *userspace*: wire the resolver to load Akar's `libzygisk.so` and hand off to the
+  existing `zygiskd` + loader — no YukiSU Core, no ksud handshake, no capability bit.
+
+Net: M2 is "port YukiZygisk's trampoline/resolver onto our own kprobe trigger and
+daemon," not "invent a kernel injector from nothing" — still the long pole, but
+standing on a proven, tested mechanism.
+
+### Exec-hook candidates (kprobe trigger)
 
 A kprobe-based LKM that hooks the exec path and stages the trampoline from the
 `.ko`, in the target's own context (like `rkpvb.ko` does nofault user copies).
@@ -172,7 +197,8 @@ dump first): the auxv/stack setup during ELF load (`create_elf_tables`,
 followed by manipulating the new `mm`'s stack to rewrite `AT_ENTRY`. Reuse the
 nofault user-copy pattern from `rkpvb.ko` (untag the address, `pagefault_disable`,
 `__copy_{from,to}_user_inatomic`). Prove the hook before attempting any memory
-write (M1).
+write (M1). Note YukiZygisk's own trigger is the `selinux_bprm_committed_creds` LSM
+point — a kprobe on that same function is the most faithful replication.
 
 ### Mode selection — `inject_mode`
 
@@ -215,9 +241,10 @@ release asset (the phone's downloaders need it unzipped).
 - **M1 — prove the hook, minimal risk.** A trivial `.ko` (built by M0's CI, loaded
   by the loader) that only kprobes the exec path and writes a boot-trace line when
   zygote starts. Confirms the hook fires on 6.1.176. No memory writes, no injection.
-- **M2 — real injection, the long pole.** AT_ENTRY trampoline + resolver → load
-  `libzygisk.so`. Built and flashed incrementally, boot-trace guarded; validate the
-  Zygisk module stack still loads and that wu.Zygisk.Detector goes clean.
+- **M2 — real injection, the long pole.** Replicate YukiZygisk's AT_ENTRY
+  trampoline + freestanding resolver (see "adapt and replicate" above) retargeted to
+  load Akar's `libzygisk.so`. Built and flashed incrementally, boot-trace guarded;
+  validate the Zygisk module stack still loads and that wu.Zygisk.Detector goes clean.
 - After M2 passes on-device, `auto` resolves to LKM; ptrace remains the fallback.
 
 ## Deferred until injection works (owner's call)
