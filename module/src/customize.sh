@@ -15,7 +15,7 @@ if [ "$BOOTMODE" ] && [ "$KSU" ]; then
     ui_print "! KernelSU version is too old!"
     ui_print "! Please update KernelSU to latest version"
     abort    "*********************************************************"
-  elif [ "$KSU_KERNEL_VER_CODE" -ge "$MAX_KSU_VERSION" ]; then
+  elif [ "$MAX_KSU_VERSION" -gt 0 ] && [ "$KSU_KERNEL_VER_CODE" -ge "$MAX_KSU_VERSION" ]; then
     ui_print "*********************************************************"
     ui_print "! KernelSU version abnormal!"
     ui_print "! Please integrate KernelSU into your kernel"
@@ -31,7 +31,7 @@ if [ "$BOOTMODE" ] && [ "$KSU" ]; then
   if [ "$(which magisk)" ]; then
     ui_print "*********************************************************"
     ui_print "! Multiple root implementation is NOT supported!"
-    ui_print "! Please uninstall Magisk before installing Zygisk Next"
+    ui_print "! Please uninstall Magisk before installing Akar Zygisk"
     abort    "*********************************************************"
   fi
 elif [ "$BOOTMODE" ] && [ "$MAGISK_VER_CODE" ]; then
@@ -50,7 +50,7 @@ else
 fi
 
 VERSION=$(grep_prop version "${TMPDIR}/module.prop")
-ui_print "- Installing Zygisk Next $VERSION"
+ui_print "- Installing Akar Zygisk $VERSION"
 
 # check android
 if [ "$API" -lt 26 ]; then
