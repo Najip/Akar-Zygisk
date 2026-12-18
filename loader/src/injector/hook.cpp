@@ -560,6 +560,7 @@ void ZygiskContext::run_modules_pre() {
         if (void* handle = DlopenMem(m.memfd, RTLD_NOW);
             void* entry = handle ? dlsym(handle, "zygisk_module_entry") : nullptr) {
             modules.emplace_back(i, handle, entry);
+            register_module_range(entry);
         }
     }
 
