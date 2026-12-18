@@ -3,5 +3,5 @@ name=${moduleName}
 version=${versionName}
 versionCode=${versionCode}
 author=Najip
-description=Standalone implementation of Zygisk for KernelSU and Magisk, with a status WebUI. Open the WebUI to see whether injection is working.
+description=Standalone Zygisk for KernelSU and Magisk.
 updateJson=https://raw.githubusercontent.com/Najip/Akar-Zygisk/main/module/update.json

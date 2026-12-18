@@ -496,60 +496,36 @@ static std::string post_section;
 
 static void updateStatus() {
     auto prop = xopen_file(prop_path.c_str(), "w");
-    std::string status_text = "monitor:";
-    switch (tracing_state) {
-        case TRACING:
-            status_text += "😋tracing";
-            break;
-        case STOPPING:
-            [[fallthrough]];
-        case STOPPED:
-            status_text += "❌stopped";
-            break;
-        case EXITING:
-            status_text += "❌exited";
-            break;
+
+    // A compact, emoji-free status for the module card: Active when the monitor is tracing
+    // and every supported ABI's daemon is running, otherwise Error with a short reason. The
+    // WebUI carries the full per-ABI and module detail, so the card line stays clean.
+    bool ok = (tracing_state == TRACING)
+              && !(status64.supported && !status64.daemon_running)
+              && !(status32.supported && !status32.daemon_running);
+    std::string status_text;
+    if (ok) {
+        status_text = "Active";
+    } else {
+        std::string reason;
+        if (tracing_state != TRACING) {
+            reason = monitor_stop_reason.empty() ? "monitor stopped" : monitor_stop_reason;
+        } else if (status64.supported && !status64.daemon_running) {
+            reason = status64.daemon_error_info.empty() ? "daemon stopped" : status64.daemon_error_info;
+        } else if (status32.supported && !status32.daemon_running) {
+            reason = status32.daemon_error_info.empty() ? "daemon stopped" : status32.daemon_error_info;
+        }
+        status_text = reason.empty() ? "Error" : ("Error: " + reason);
     }
-    if (tracing_state != TRACING && !monitor_stop_reason.empty()) {
-        status_text += "(";
-        status_text += monitor_stop_reason;
-        status_text += ")";
-    }
-    status_text += ",";
-#define WRITE_STATUS_ABI(suffix) \
-    if (status##suffix.supported) { \
-        status_text += " zygote" #suffix ":"; \
-        if (tracing_state != TRACING) status_text += "❓unknown,"; \
-        else if (status##suffix.zygote_injected) status_text += "😋injected,"; \
-        else status_text += "❌not injected,"; \
-        status_text += " daemon" #suffix ":"; \
-        if (status##suffix.daemon_running) {  \
-            status_text += "😋running";       \
-            if (!status##suffix.daemon_info.empty()) { \
-                status_text += "("; \
-                status_text += status##suffix.daemon_info; \
-                status_text += ")"; \
-            } \
-        } else { \
-            status_text += "❌crashed"; \
-            if (!status##suffix.daemon_error_info.empty()) { \
-                status_text += "("; \
-                status_text += status##suffix.daemon_error_info; \
-                status_text += ")"; \
-            } \
-        } \
-    }
-    WRITE_STATUS_ABI(64)
-    WRITE_STATUS_ABI(32)
-    // TMP_PATH is writable (under /data/adb), but never abort if this prop file cannot be
-    // opened: the status line is cosmetic and the WebUI reads the machine status instead.
+
+    // Never abort if the prop file cannot be opened: the card line is cosmetic and the WebUI
+    // reads the machine status file instead.
     if (prop != nullptr) {
-        fprintf(prop.get(), "%s[%s] %s", pre_section.c_str(), status_text.c_str(), post_section.c_str());
+        fprintf(prop.get(), "%s[ %s ] %s", pre_section.c_str(), status_text.c_str(), post_section.c_str());
     }
 
     writeMachineStatus();
 }
-
 // A clean key=value copy of the status for the WebUI, so it never parses the emoji line.
 static void writeMachineStatus() {
     mkdir("/data/adb/akar-zygisk", 0700);
