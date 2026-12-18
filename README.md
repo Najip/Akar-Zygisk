@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="module/src/webroot/logo.png" width="128" alt="Akar Zygisk">
+  <img src="module/src/webroot/logo.png" width="128" alt="AkarZygisk">
 </p>
 
-<h1 align="center">Akar Zygisk</h1>
+<h1 align="center">AkarZygisk</h1>
 
 <p align="center">
-  <a href="https://github.com/Najip/Akar-Zygisk/releases"><img src="https://img.shields.io/github/v/release/Najip/Akar-Zygisk?include_prereleases&label=release" alt="release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Najip/Akar-Zygisk" alt="license"></a>
+  <a href="https://github.com/Najip/AkarZygisk/releases"><img src="https://img.shields.io/github/v/release/Najip/AkarZygisk?include_prereleases&label=release" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Najip/AkarZygisk" alt="license"></a>
   <img src="https://img.shields.io/badge/root-KernelSU%20%7C%20Magisk-3d85f8" alt="root">
 </p>
 
@@ -16,7 +16,7 @@ app processes; KernelSU needs a standalone one, and this is it.
 
 ## Quick start
 
-1. Flash the zip from [Releases](https://github.com/Najip/Akar-Zygisk/releases) in KernelSU or
+1. Flash the zip from [Releases](https://github.com/Najip/AkarZygisk/releases) in KernelSU or
    Magisk (with Magisk's built-in Zygisk off). Reboot.
 2. Open the module's WebUI. The Status tab shows **Working** or, if something is wrong, why.
 3. Install your Zygisk modules as usual.

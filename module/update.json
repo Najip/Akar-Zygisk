@@ -1,6 +1,6 @@
 {
   "version": "v0.1.0",
   "versionCode": 1,
-  "zipUrl": "https://github.com/Najip/Akar-Zygisk/releases/latest/download/akar-zygisk-release.zip",
-  "changelog": "https://raw.githubusercontent.com/Najip/Akar-Zygisk/main/module/changelog.md"
+  "zipUrl": "https://github.com/Najip/AkarZygisk/releases/latest/download/akar-zygisk-release.zip",
+  "changelog": "https://raw.githubusercontent.com/Najip/AkarZygisk/main/module/changelog.md"
 }

@@ -14,7 +14,7 @@ val gitCommitCount = "git rev-list HEAD --count".execute().toInt()
 val gitCommitHash = "git rev-parse --verify --short HEAD".execute()
 
 val moduleId by extra("akar-zygisk")
-val moduleName by extra("Akar Zygisk")
+val moduleName by extra("AkarZygisk")
 val verName by extra("v0.1.0")
 val verCode by extra(gitCommitCount)
 val commitHash by extra(gitCommitHash)
