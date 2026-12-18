@@ -38,6 +38,7 @@ struct Detected {
     channel: Channel,
     version_code: i32,
     version: Version,
+    info_flags: u32,
 }
 
 static DETECTED: OnceLock<Option<Detected>> = OnceLock::new();
@@ -62,6 +63,15 @@ const KSU_IOCTL_UID_GRANTED_ROOT: u32 = ksu_ioc(IOC_READ | IOC_WRITE, 8, 0);
 const KSU_IOCTL_UID_SHOULD_UMOUNT: u32 = ksu_ioc(IOC_READ | IOC_WRITE, 9, 0);
 /// Returns the manager's app id (older builds returned the full uid; both compare by app id).
 const KSU_IOCTL_GET_MANAGER_APPID: u32 = ksu_ioc(IOC_READ, 10, 0);
+/// `_IOC(READ|WRITE,'K',13,0)` / `_IOC(WRITE,'K',14,0)`: read / set a kernel feature.
+const KSU_IOCTL_GET_FEATURE: u32 = ksu_ioc(IOC_READ | IOC_WRITE, 13, 0);
+#[allow(dead_code)]
+const KSU_IOCTL_SET_FEATURE: u32 = ksu_ioc(IOC_WRITE, 14, 0);
+/// Feature id of KernelSU's in-kernel per-app module unmount (`enum ksu_feature_id`).
+const KSU_FEATURE_KERNEL_UMOUNT: u32 = 1;
+const KSU_FEATURE_FLAG_SUPPORTED: u8 = 1 << 0;
+/// GET_INFO flags: bit 0 set means KernelSU is running as a loadable module (LKM), not built in.
+const KSU_INFO_FLAG_LKM: u32 = 1 << 0;
 
 #[repr(C)]
 #[derive(Default)]
@@ -83,6 +93,23 @@ struct UidQueryCmd {
 #[derive(Default)]
 struct ManagerAppIdCmd {
     appid: u32,
+}
+
+// Mirrors `struct ksu_get_feature_cmd` (uapi/supercall.h). The 4-byte gap the C compiler
+// inserts before the 8-byte-aligned `value` is reproduced by #[repr(C)], so it matches.
+#[repr(C)]
+#[derive(Default)]
+struct GetFeatureCmd {
+    feature_id: u32,
+    value: u64,
+    supported: u8,
+}
+
+#[allow(dead_code)]
+#[repr(C)]
+struct SetFeatureCmd {
+    feature_id: u32,
+    value: u64,
 }
 
 const PER_USER_RANGE: u32 = 100_000;
@@ -122,7 +149,7 @@ fn knock_driver_fd() -> Option<RawFd> {
     (fd >= 0).then_some(fd)
 }
 
-fn driver_version(fd: RawFd) -> Option<i32> {
+fn driver_version(fd: RawFd) -> Option<(i32, u32)> {
     let mut cmd = GetInfoCmd::default();
     if ioctl(fd, KSU_IOCTL_GET_INFO, &mut cmd) || ioctl(fd, KSU_IOCTL_GET_INFO_LEGACY, &mut cmd) {
         let code = cmd.version as i32;
@@ -132,7 +159,7 @@ fn driver_version(fd: RawFd) -> Option<i32> {
             } else {
                 info!("KernelSU driver: version {}", code);
             }
-            return Some(code);
+            return Some((code, cmd.flags));
         }
     }
     None
@@ -192,11 +219,12 @@ fn detect() -> Option<Detected> {
     };
 
     if let Some(fd) = find_driver_fd().or_else(knock_driver_fd) {
-        if let Some(code) = driver_version(fd) {
+        if let Some((code, info_flags)) = driver_version(fd) {
             return Some(Detected {
                 channel: Channel::Driver(fd),
                 version_code: code,
                 version: version_of(code),
+                info_flags,
             });
         }
         // An fd that does not answer GET_INFO is useless; do not keep it open.
@@ -211,6 +239,7 @@ fn detect() -> Option<Detected> {
         channel: Channel::Prctl,
         version_code: code,
         version: version_of(code),
+        info_flags: 0,
     })
 }
 
@@ -234,6 +263,18 @@ pub fn describe() -> String {
             }
         ),
         None => "not found".to_string(),
+    }
+}
+
+/// How KernelSU is integrated: Some(true) = LKM (late-loaded module), Some(false) = built into
+/// the kernel, None = unknown (legacy prctl build does not report it).
+pub fn is_lkm() -> Option<bool> {
+    match detected() {
+        Some(d) => match d.channel {
+            Channel::Driver(_) => Some(d.info_flags & KSU_INFO_FLAG_LKM != 0),
+            Channel::Prctl => None,
+        },
+        None => None,
     }
 }
 
@@ -308,4 +349,34 @@ fn manager_by_path(uid: i32) -> bool {
             .map(|s| s.st_uid % PER_USER_RANGE == (uid as u32) % PER_USER_RANGE)
             .unwrap_or(false)
     })
+}
+
+/// KernelSU's in-kernel per-app module unmount: (supported, enabled). None if we can't ask
+/// (prctl KernelSU, no root, or the feature ioctl is absent on this build).
+pub fn kernel_umount_state() -> Option<(bool, bool)> {
+    match detected().map(|d| d.channel) {
+        Some(Channel::Driver(fd)) => {
+            let mut cmd = GetFeatureCmd { feature_id: KSU_FEATURE_KERNEL_UMOUNT, ..Default::default() };
+            if ioctl(fd, KSU_IOCTL_GET_FEATURE, &mut cmd) {
+                let supported = cmd.supported & KSU_FEATURE_FLAG_SUPPORTED != 0;
+                return Some((supported, supported && cmd.value != 0));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Turn KernelSU's own kernel_umount on or off, so Akar can own unmounting without racing it.
+/// Returns true on success; only modern (driver) KernelSU supports it. Kept for the roadmap
+/// take-over mode; today the WebUI greys the toggle out instead.
+#[allow(dead_code)]
+pub fn set_kernel_umount(enabled: bool) -> bool {
+    match detected().map(|d| d.channel) {
+        Some(Channel::Driver(fd)) => {
+            let mut cmd = SetFeatureCmd { feature_id: KSU_FEATURE_KERNEL_UMOUNT, value: enabled as u64 };
+            ioctl(fd, KSU_IOCTL_SET_FEATURE, &mut cmd)
+        }
+        _ => false,
+    }
 }

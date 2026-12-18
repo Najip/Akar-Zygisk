@@ -1,6 +1,7 @@
 mod companion;
 mod constants;
 mod dl;
+mod env_detect;
 mod logfile;
 mod root_impl;
 mod settings;

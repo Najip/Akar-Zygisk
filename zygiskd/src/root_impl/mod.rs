@@ -79,3 +79,19 @@ pub fn uid_is_manager(uid: i32) -> bool {
         _ => false,
     }
 }
+
+/// KernelSU's in-kernel per-app umount: (supported, enabled). None for any other root.
+pub fn kernel_umount_state() -> Option<(bool, bool)> {
+    match get_impl() {
+        RootImpl::KernelSU => kernelsu::kernel_umount_state(),
+        _ => None,
+    }
+}
+
+/// KernelSU integration mode: Some(true)=LKM, Some(false)=built-in, None=unknown/other root.
+pub fn ksu_is_lkm() -> Option<bool> {
+    match get_impl() {
+        RootImpl::KernelSU => kernelsu::is_lkm(),
+        _ => None,
+    }
+}

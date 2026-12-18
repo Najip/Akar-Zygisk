@@ -18,8 +18,9 @@
   const state = {
     bridge: true, loaded: false,
     device: {}, monitor: {}, config: {},
-    version: '', root: '', rootOk: false,
-    zygisk: [], zn: []
+    version: '', root: '', rootOk: false, umountOwner: 'none', susfs: false, susfsVersion: '', ksuMode: '',
+    zygisk: [], zn: [],
+    upd: { checked: false, busy: false, latest: null, newer: false, url: '' }
   };
 
   // ---------- shell bridge (exec: blocking, for quick reads/writes) ----------
@@ -72,6 +73,7 @@
   function parseStatus(out) {
     const d = {}, mon = {}, cfg = {};
     let zygisk = [], zn = [], version = '', root = '', rootOk = false, section = '';
+    let umountOwner = 'none', susfs = false, susfsVersion = '', ksuMode = '';
     String(out || '').split('\n').forEach((raw) => {
       const line = raw.replace(/\r$/, '');
       if (line.startsWith('@@')) { section = line; return; }
@@ -85,6 +87,10 @@
         if (k === 'version') version = v;
         else if (k === 'root') root = v;
         else if (k === 'root_ok') rootOk = rootOk || v === '1';
+        else if (k === 'umount_owner') { if (v && v !== 'none') umountOwner = v; }
+        else if (k === 'susfs') { if (v === '1') susfs = true; }
+        else if (k === 'susfs_version') susfsVersion = v;
+        else if (k === 'ksu_mode') ksuMode = v;
         else if (k === 'zygisk') { if (zygisk.indexOf(v) < 0) zygisk.push(v); }
         else if (k === 'zn') {
           const [name, targets, companion] = v.split('|');
@@ -92,7 +98,7 @@
         }
       }
     });
-    return { device: d, monitor: mon, config: cfg, zygisk, zn, version, root, rootOk };
+    return { device: d, monitor: mon, config: cfg, zygisk, zn, version, root, rootOk, umountOwner, susfs, susfsVersion, ksuMode };
   }
 
   async function loadCore() {
@@ -100,7 +106,10 @@
     state.bridge = r.ok || !!r.out;
     if (typeof ksu === 'undefined' || !ksu.exec) state.bridge = false;
     const p = parseStatus(r.out);
+    // Keep update state across refreshes.
+    const upd = state.upd;
     Object.assign(state, p);
+    state.upd = upd;
     state.loaded = true;
   }
 
@@ -169,6 +178,8 @@
     if (state.version) env.appendChild(row(t('status.version'), state.version));
     if (state.device.model) env.appendChild(row(t('status.device'), state.device.model));
     if (state.device.android) env.appendChild(row(t('status.android'), state.device.android + (state.device.abi ? ' · ' + state.device.abi : '')));
+    if (state.ksuMode) env.appendChild(row(t('status.mode'), t('status.mode.' + state.ksuMode)));
+    if (state.susfs) env.appendChild(row(t('status.susfs'), state.susfsVersion || t('status.detected')));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('status.device')), env));
     return wrap;
   }
@@ -232,6 +243,68 @@
         h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))));
   }
 
+  function umountCard() {
+    const owned = state.umountOwner !== 'none';
+    const on = state.config.module_umount === 'on' && !owned;
+    const sw = h('input', { type: 'checkbox', 'aria-label': t('set.umountTitle') });
+    sw.checked = on; sw.disabled = owned;
+    sw.addEventListener('change', async () => {
+      state.config.module_umount = sw.checked ? 'on' : 'default';
+      await writeConfig();
+    });
+    const desc = owned
+      ? t('set.umountOwned', { owner: t('owner.' + state.umountOwner) })
+      : t('set.umountDesc');
+    return h('div', { class: 'card' },
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('set.umountTitle')), h('div', { class: 'setting-desc' }, desc)),
+        h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))));
+  }
+
+  // ---------- update check (public releases, release channel) ----------
+  function verParts(v) {
+    const m = /v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(v || ''));
+    return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
+  }
+  function isNewer(cur, latest) {
+    const a = verParts(cur), b = verParts(latest);
+    if (!a || !b) return false;
+    for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] < b[i]; }
+    return false;
+  }
+  async function checkUpdate() {
+    if (state.upd.busy) return;
+    state.upd.busy = true; if (active === 'settings') render();
+    try {
+      const r = await fetch('https://api.github.com/repos/Najip/Akar-Zygisk/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const list = await r.json();
+      const rel = (list || []).find((x) => x && !x.draft && !x.prerelease && !/-/.test(String(x.tag_name || '')));
+      state.upd.latest = rel ? String(rel.tag_name) : null;
+      state.upd.url = rel ? (rel.html_url || RELEASES_URL) : RELEASES_URL;
+      state.upd.newer = rel ? isNewer(state.version, rel.tag_name) : false;
+      state.upd.checked = true;
+    } catch (e) {
+      state.upd.checked = true; state.upd.latest = null; toast(t('upd.failed'), true);
+    } finally {
+      state.upd.busy = false; if (active === 'settings') render();
+    }
+  }
+  function updateCard() {
+    const u = state.upd;
+    const rows = h('div', { class: 'info-rows' });
+    rows.appendChild(row(t('upd.installed'), state.version ? state.version.split('-')[0] : '—'));
+    if (u.checked) rows.appendChild(row(t('upd.latest'), u.latest || t('upd.none'), u.newer ? 'warn' : (u.latest ? 'ok' : '')));
+    const acts = h('div', { class: 'actions', style: 'margin-top:0' });
+    const checkBtn = h('button', { class: 'btn', onclick: () => checkUpdate() }, u.busy ? '' : t('upd.check'));
+    if (u.busy) { checkBtn.appendChild(h('span', { class: 'mini-spin' })); checkBtn.disabled = true; }
+    acts.appendChild(checkBtn);
+    if (u.checked && u.newer && u.url) acts.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(u.url) }, t('upd.open', { tag: u.latest })));
+    return h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('upd.title')),
+      h('p', { class: 'note' }, t('upd.desc')), rows, acts);
+  }
+
   function logCard() {
     const outBox = h('div', { class: 'log-box' });
     const btn = h('button', { class: 'btn primary' }, t('set.logBtn'));
@@ -253,7 +326,7 @@
 
   function tabSettings() {
     const wrap = h('div');
-    if (state.bridge) { wrap.appendChild(memCard()); wrap.appendChild(logCard()); }
+    if (state.bridge) { wrap.appendChild(updateCard()); wrap.appendChild(memCard()); wrap.appendChild(umountCard()); wrap.appendChild(logCard()); }
 
     const langGrid = h('div', { class: 'theme-grid' });
     [['system', 'swatch swatch-system'], ['en'], ['zh'], ['id']].forEach(([code, swatch]) => {

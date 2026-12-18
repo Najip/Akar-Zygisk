@@ -1,6 +1,6 @@
 use crate::constants::{DaemonSocketAction, ProcessFlags};
 use crate::utils::{check_unix_socket, LateInit, UnixStreamExt};
-use crate::{constants, logfile, lp_select, root_impl, settings, utils, zn};
+use crate::{constants, env_detect, logfile, lp_select, root_impl, settings, utils, zn};
 use anyhow::{bail, Result};
 use log::{debug, error, info, trace, warn};
 use passfd::FdPassingExt;
@@ -139,6 +139,14 @@ fn write_report(modules: &[Module], zn_modules: &[zn::ZnModule]) {
         "root_ok={}\n",
         matches!(root_impl::get_impl(), root_impl::RootImpl::KernelSU | root_impl::RootImpl::Magisk) as u8
     );
+    text += &format!("umount_owner={}\n", env_detect::umount_owner().as_str());
+    if let Some(lkm) = root_impl::ksu_is_lkm() {
+        text += &format!("ksu_mode={}\n", if lkm { "lkm" } else { "builtin" });
+    }
+    if env_detect::susfs_present() {
+        text += "susfs=1\n";
+        text += &format!("susfs_version={}\n", env_detect::susfs_version().unwrap_or_default());
+    }
     for m in modules {
         text += &format!("zygisk={}\n", m.name);
     }
@@ -379,7 +387,12 @@ fn handle_daemon_action(
             stream.send_fd(dir.as_raw_fd())?;
         }
         DaemonSocketAction::GetSettings => {
-            stream.write_u32(settings::flags().bits())?;
+            let mut flags = settings::flags();
+            // Never run our own unmount when SUSFS or KernelSU's kernel_umount already owns it.
+            if env_detect::umount_owner() != env_detect::UmountOwner::None {
+                flags.remove(crate::constants::SettingFlags::MODULE_UMOUNT);
+            }
+            stream.write_u32(flags.bits())?;
         }
         _ => {}
     }

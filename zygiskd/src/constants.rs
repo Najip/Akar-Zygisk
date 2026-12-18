@@ -63,5 +63,7 @@ bitflags! {
     pub struct SettingFlags: u32 {
         /// After specialization, move module code out of its memfd into anonymous memory.
         const ANONYMOUS_MEMORY = 1 << 0;
+        /// Let Akar run its own denylist unmount for hidden apps (only when nothing else owns it).
+        const MODULE_UMOUNT = 1 << 1;
     }
 }

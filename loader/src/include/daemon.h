@@ -66,6 +66,7 @@ namespace zygiskd {
     // Settings bits (keep in sync with zygiskd/src/constants.rs SettingFlags).
     enum SettingFlag : uint32_t {
         SETTING_ANONYMOUS_MEMORY = 1u << 0,
+        SETTING_MODULE_UMOUNT    = 1u << 1,
     };
 
     void Init(const char *path);

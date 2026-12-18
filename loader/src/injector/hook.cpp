@@ -595,6 +595,11 @@ void ZygiskContext::run_modules_post() {
 void ZygiskContext::app_specialize_pre() {
     flags[APP_SPECIALIZE] = true;
     info_flags = zygiskd::GetProcessFlags(g_ctx->args.app->uid);
+    // Akar's own denylist unmount: only for hidden apps, and only when the daemon says no other
+    // umount owner is active (it clears this bit otherwise), so it never races SUSFS or KernelSU.
+    if ((g_settings & zygiskd::SETTING_MODULE_UMOUNT) && (info_flags & PROCESS_ON_DENYLIST)) {
+        flags[DO_REVERT_UNMOUNT] = true;
+    }
     if ((info_flags & (PROCESS_IS_MANAGER | PROCESS_ROOT_IS_MAGISK)) == (PROCESS_IS_MANAGER | PROCESS_ROOT_IS_MAGISK)) {
         LOGI("current uid %d is manager!", g_ctx->args.app->uid);
         setenv("ZYGISK_ENABLED", "1", 1);

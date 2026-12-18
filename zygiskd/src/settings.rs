@@ -4,7 +4,8 @@
 //! effect for the next process that starts, without a reboot.
 //!
 //! Known keys:
-//!   memory_type = default | anonymous
+//!   memory_type   = default | anonymous
+//!   module_umount = default | on   (default = leave it to SUSFS / KernelSU)
 
 use crate::constants::{SettingFlags, CONFIG_FILE};
 use std::collections::BTreeMap;
@@ -31,6 +32,9 @@ pub fn flags() -> SettingFlags {
     let mut flags = SettingFlags::empty();
     if config.get("memory_type").map(String::as_str) == Some("anonymous") {
         flags |= SettingFlags::ANONYMOUS_MEMORY;
+    }
+    if config.get("module_umount").map(String::as_str) == Some("on") {
+        flags |= SettingFlags::MODULE_UMOUNT;
     }
     flags
 }
