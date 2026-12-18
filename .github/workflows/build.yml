@@ -1,0 +1,122 @@
+name: Build
+
+# Builds the flashable module (loader via NDK, zygiskd via cargo-ndk, zip via Gradle).
+# Public repo: GitHub-hosted runners (their minutes are free for public repos, so no billing
+# and no self-hosted runner needed). Build tools are cached. Docs-only pushes do not build.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+      - 'module/update.json'
+      - '.github/ISSUE_TEMPLATE/**'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+      - 'module/update.json'
+      - '.github/ISSUE_TEMPLATE/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0   # build.gradle.kts counts commits for versionCode
+
+      - name: Check the WebUI scripts
+        run: |
+          for f in module/src/webroot/app.js module/src/webroot/i18n.js; do
+            node --check "$f"
+          done
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK and CMake
+        run: |
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" \
+            "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: zygiskd
+
+      - name: Install cargo-ndk
+        uses: baptiste0928/cargo-install@v3
+        with:
+          crate: cargo-ndk
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release and debug
+        run: ./gradlew zipRelease zipDebug
+
+      - name: Collect zips
+        id: zips
+        run: |
+          mkdir -p out
+          cp module/build/outputs/release/*.zip out/
+          rel="$(ls module/build/outputs/release/*-release.zip | head -1)"
+          dbg="$(ls module/build/outputs/release/*-debug.zip | head -1)"
+          echo "release=$rel" >> "$GITHUB_OUTPUT"
+          echo "debug=$dbg" >> "$GITHUB_OUTPUT"
+          ls -la out/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: akar-zygisk-zips
+          path: out/*.zip
+
+      # Rolling canary: push to main republishes under the reusable "canary" tag, so the
+      # release date is the build date and the download link stays stable.
+      - name: Publish rolling canary
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete canary --cleanup-tag --yes 2>/dev/null || true
+          gh release create canary out/*.zip \
+            --prerelease --title "Canary" --target "$GITHUB_SHA" \
+            --notes "Latest CI build of main. May be unstable — for testing. Flash the release zip from your root manager."
+
+      # Full release on a vX.Y.Z tag.
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "${{ steps.zips.outputs.release }}" "${{ steps.zips.outputs.debug }}" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file module/changelog.md
