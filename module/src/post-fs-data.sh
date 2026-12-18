@@ -4,8 +4,9 @@ MODDIR=${0%/*}
 
 # Boot trace: truncated here each boot, appended to by the monitor, daemon and injector.
 # Survives a KSU safe-mode boot, so a bootloop is diagnosable on a device with no recovery.
-BT=/data/adb/akar-zygisk/boot-trace.log
-mkdir -p /data/adb/akar-zygisk 2>/dev/null
+DATADIR=/data/adb/akar-zygisk
+BT="$DATADIR/boot-trace.log"
+mkdir -p "$DATADIR" 2>/dev/null
 : > "$BT" 2>/dev/null
 bt() { echo "[  script] $*" >> "$BT" 2>/dev/null; }
 bt "post-fs-data: start $(date)"
@@ -57,5 +58,28 @@ if [ -f $MODDIR/lib/libzygisk.so ];then
 fi
 
 [ "$DEBUG" = true ] && export RUST_BACKTRACE=1
-bt "post-fs-data: launching monitor"
-./bin/zygisk-ptrace64 monitor &
+
+# --- injection mode: TapAkar (LKM) or the legacy ptrace monitor ---
+# inject_mode in $DATADIR/config: auto (default) | lkm | ptrace. "auto" and "lkm"
+# try the TapAkar kernel object when a usable one exists for this kernel (the
+# no-ptrace, Taproot-style path); otherwise, and for "ptrace", the monitor runs.
+# A bootloop while loading the object leaves a guard that forces ptrace and blocks
+# the LKM path until the user clears it (see tapakar.sh, cmd_boot).
+inject_mode=auto
+[ -r "$DATADIR/config" ] && inject_mode=$(sed -n 's/^inject_mode=//p' "$DATADIR/config" | head -n 1)
+case "$inject_mode" in lkm|ptrace|auto) ;; *) inject_mode=auto ;; esac
+bt "post-fs-data: inject_mode=$inject_mode"
+
+use_lkm=0
+if [ "$inject_mode" != ptrace ] && [ ! -f "$DATADIR/lkm.blocked" ] && sh "$MODDIR/tapakar.sh" ready; then
+  _st=$(sh "$MODDIR/tapakar.sh" boot | sed -n 's/^TAPAKAR_STATE=//p' | head -n 1)
+  bt "post-fs-data: TapAkar boot -> ${_st:-?}"
+  case "$_st" in loaded|loaded-insmod) use_lkm=1 ;; esac
+fi
+
+if [ "$use_lkm" = 1 ]; then
+  bt "post-fs-data: injection = TapAkar (lkm); ptrace monitor skipped"
+else
+  bt "post-fs-data: injection = ptrace; launching monitor"
+  ./bin/zygisk-ptrace64 monitor &
+fi
