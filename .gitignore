@@ -1,0 +1,10 @@
+.gradle/
+build/
+loader/.cxx/
+loader/build/
+module/build/
+zygiskd/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
