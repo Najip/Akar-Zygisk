@@ -1,7 +1,7 @@
 # No semicolon anywhere in this file, comments included: ksud splits on newlines and
 # semicolons, so the tail of a split comment would be parsed as a rule and abort the install.
 
-allow * tmpfs * *
+allow zygote tmpfs file *
 allow zygote appdomain_tmpfs dir *
 allow zygote appdomain_tmpfs file *
 
