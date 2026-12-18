@@ -19,6 +19,15 @@
 #include "utils.hpp"
 #include "rl_wrap.h"
 
+// Persistent tracer-side markers: a remote-loader failure here would otherwise only hit logcat,
+// which is lost across a bootloop. These land in the same boot-trace the daemon/injector use.
+static void bt(const char *msg) {
+    FILE *f = fopen("/data/adb/akar-zygisk/boot-trace.log", "a");
+    if (f == nullptr) return;
+    fprintf(f, "[ tracer ] %s\n", msg);
+    fclose(f);
+}
+
 bool inject_on_main(int pid, const char *lib_path) {
     LOGI("injecting %s to zygote %d", lib_path, pid);
     // parsing KernelArgumentBlock
@@ -91,10 +100,13 @@ bool inject_on_main(int pid, const char *lib_path) {
         // Map libzygisk.so into zygote via the custom remote ELF loader instead of dlopen, so
         // the loader never gets a soinfo in the linker's solist. It resolves and calls
         // entry(base, size); the loader uses the fixed TMP_PATH to reach the daemon socket.
+        bt("tracer: remote-mapping libzygisk.so into zygote");
         if (!rl_inject_loader(pid, &regs, lib_path)) {
             LOGE("remote loader injection failed");
+            bt("tracer: remote map FAILED");
             return false;
         }
+        bt("tracer: remote map + entry() ok");
 
         // reset pc to entry
         backup.REG_IP = (long) entry_addr;
