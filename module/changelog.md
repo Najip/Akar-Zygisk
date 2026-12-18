@@ -1,4 +1,4 @@
-# Akar Zygisk v0.2.0
+# Akar Zygisk v0.1.0
 
 - Works with current KernelSU (driver ioctl interface), not only the old prctl one.
 - Keeps serving modules instead of crashing when root is temporarily unusable.

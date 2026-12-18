@@ -98,6 +98,13 @@ extract "$ZIPFILE" 'zygisk-ctl.sh'   "$MODPATH"
 extract "$ZIPFILE" 'mazoku'          "$MODPATH"
 mv "$TMPDIR/sepolicy.rule" "$MODPATH"
 
+# WebUI and the status/log helper. SKIPUNZIP=1 means nothing is auto-extracted, so pull these
+# in by hand: akar.sh is sha256-verified like the rest; the webroot is unzipped straight (its
+# per-file .sha256 siblings are not needed and are skipped).
+ui_print "- Extracting WebUI"
+extract "$ZIPFILE" 'akar.sh' "$MODPATH"
+unzip -o "$ZIPFILE" 'webroot/*' -x '*.sha256' -d "$MODPATH" >&2
+
 mkdir "$MODPATH/bin"
 mkdir "$MODPATH/lib"
 mkdir "$MODPATH/lib64"
@@ -143,6 +150,8 @@ ui_print "- Setting permissions"
 set_perm_recursive "$MODPATH/bin" 0 0 0755 0755
 set_perm_recursive "$MODPATH/lib" 0 0 0755 0644 u:object_r:system_lib_file:s0
 set_perm_recursive "$MODPATH/lib64" 0 0 0755 0644 u:object_r:system_lib_file:s0
+[ -d "$MODPATH/webroot" ] && set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
+[ -f "$MODPATH/akar.sh" ] && set_perm "$MODPATH/akar.sh" 0 0 0644
 
 # If Huawei's Maple is enabled, system_server is created with a special way which is out of Zygisk's control
 HUAWEI_MAPLE_ENABLED=$(grep_prop ro.maple.enable)
