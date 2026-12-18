@@ -54,8 +54,13 @@ androidComponents.onVariants { variant ->
         into(moduleDir)
         from("${rootProject.projectDir}/README.md")
         from("$projectDir/src") {
-            exclude("module.prop", "customize.sh", "post-fs-data.sh", "service.sh", "zygisk-ctl.sh", "mazoku")
+            // Binary files (mazoku, the WebUI logo) are copied unfiltered below; the rest is text,
+            // normalized to LF. The token-expanded scripts are handled in their own block.
+            exclude("module.prop", "customize.sh", "post-fs-data.sh", "service.sh", "zygisk-ctl.sh", "mazoku", "**/*.png")
             filter<FixCrLfFilter>("eol" to FixCrLfFilter.CrLf.newInstance("lf"))
+        }
+        from("$projectDir/src") {
+            include("**/*.png")
         }
         from("$projectDir/src") {
             include("module.prop")

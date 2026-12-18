@@ -27,6 +27,7 @@ using namespace std::string_view_literals;
 #define STOPPED_WITH(sig, event) WIFSTOPPED(status) && (status >> 8 == ((sig) | (event << 8)))
 
 static void updateStatus();
+static void writeMachineStatus();
 
 enum TracingState {
     TRACING = 1,
@@ -541,6 +542,30 @@ static void updateStatus() {
     WRITE_STATUS_ABI(64)
     WRITE_STATUS_ABI(32)
     fprintf(prop.get(), "%s[%s] %s", pre_section.c_str(), status_text.c_str(), post_section.c_str());
+
+    writeMachineStatus();
+}
+
+// A clean key=value copy of the status for the WebUI, so it never parses the emoji line.
+static void writeMachineStatus() {
+    mkdir("/data/adb/akar-zygisk", 0700);
+    auto f = xopen_file("/data/adb/akar-zygisk/monitor_status", "w");
+    if (f == nullptr) return;
+    const char *mon = tracing_state == TRACING ? "tracing"
+                    : tracing_state == EXITING ? "exited" : "stopped";
+    fprintf(f.get(), "monitor=%s\n", mon);
+    if (tracing_state != TRACING && !monitor_stop_reason.empty())
+        fprintf(f.get(), "reason=%s\n", monitor_stop_reason.c_str());
+#define WRITE_MACHINE_ABI(suffix) \
+    if (status##suffix.supported) { \
+        fprintf(f.get(), "abi" #suffix "=1\n"); \
+        fprintf(f.get(), "zygote" #suffix "=%d\n", (tracing_state == TRACING && status##suffix.zygote_injected) ? 1 : 0); \
+        fprintf(f.get(), "daemon" #suffix "=%d\n", status##suffix.daemon_running ? 1 : 0); \
+        if (!status##suffix.daemon_error_info.empty()) \
+            fprintf(f.get(), "daemon" #suffix "_error=%s\n", status##suffix.daemon_error_info.c_str()); \
+    }
+    WRITE_MACHINE_ABI(64)
+    WRITE_MACHINE_ABI(32)
 }
 
 static bool prepare_environment() {
