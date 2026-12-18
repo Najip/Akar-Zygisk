@@ -23,24 +23,27 @@ fi
 create_sys_perm() {
   mkdir -p $1
   chmod 555 $1
-  chcon u:object_r:system_file:s0 $1
+  chcon u:object_r:akar_file:s0 $1
 }
 
-export TMP_PATH=/sbin
-[ -d /sbin ] || export TMP_PATH=/debug_ramdisk
+# KernelSU has no writable tmpfs at /sbin or /debug_ramdisk (both are read-only), so the
+# working dir lives under /data/adb, which is always writable. It is relabelled akar_file
+# (see sepolicy.rule) so zygote can reach the daemon socket and the injected library.
+export TMP_PATH=/data/adb/akar-zygisk-tmp
+rm -rf "$TMP_PATH"
 
 create_sys_perm $TMP_PATH
 
 if [ -f $MODDIR/lib64/libzygisk.so ];then
   create_sys_perm $TMP_PATH/lib64
   cp $MODDIR/lib64/libzygisk.so $TMP_PATH/lib64/libzygisk.so
-  chcon u:object_r:system_file:s0 $TMP_PATH/lib64/libzygisk.so
+  chcon u:object_r:akar_file:s0 $TMP_PATH/lib64/libzygisk.so
 fi
 
 if [ -f $MODDIR/lib/libzygisk.so ];then
   create_sys_perm $TMP_PATH/lib
   cp $MODDIR/lib/libzygisk.so $TMP_PATH/lib/libzygisk.so
-  chcon u:object_r:system_file:s0 $TMP_PATH/lib/libzygisk.so
+  chcon u:object_r:akar_file:s0 $TMP_PATH/lib/libzygisk.so
 fi
 
 [ "$DEBUG" = true ] && export RUST_BACKTRACE=1

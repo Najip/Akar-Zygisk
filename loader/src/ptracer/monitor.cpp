@@ -541,7 +541,11 @@ static void updateStatus() {
     }
     WRITE_STATUS_ABI(64)
     WRITE_STATUS_ABI(32)
-    fprintf(prop.get(), "%s[%s] %s", pre_section.c_str(), status_text.c_str(), post_section.c_str());
+    // TMP_PATH is writable (under /data/adb), but never abort if this prop file cannot be
+    // opened: the status line is cosmetic and the WebUI reads the machine status instead.
+    if (prop != nullptr) {
+        fprintf(prop.get(), "%s[%s] %s", pre_section.c_str(), status_text.c_str(), post_section.c_str());
+    }
 
     writeMachineStatus();
 }

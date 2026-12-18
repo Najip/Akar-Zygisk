@@ -32,6 +32,20 @@ allow zygote labeledfs filesystem mount
 allow zygote fs_type filesystem unmount
 allow zygote zygote process execmem
 
+# Zygote (app context) connects to the daemon control socket, which lives under the working
+# dir on /data/adb and is relabelled magisk_file. The connect needs a stream connectto on the
+# daemon, plus search/read on the root dirs it keeps namespace links in. Unknown types are
+# skipped by ksud with a warning, so su and ksu are both listed.
+allow zygote su unix_stream_socket connectto
+allow zygote ksu unix_stream_socket connectto
+allow zygote magisk unix_stream_socket connectto
+allow zygote su dir search
+allow zygote su file read
+allow zygote su lnk_file read
+allow zygote ksu dir search
+allow zygote unlabeled file { read open }
+allow zygote zygote capability sys_chroot
+
 # Module libraries are handed to zygote as memfds. Older kernels label a memfd as tmpfs
 # with class file; newer ones (security_inode_init_security_anon) label it after the
 # creating domain with class memfd_file. Without these the kernel drops the descriptor,
