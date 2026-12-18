@@ -146,8 +146,9 @@ nav button.on {
 .feature-haze::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,.10) 45%, rgba(255,255,255,.16) 50%, transparent);
   transform: skewX(-12deg); }
-.feature-card.is-on .feature-haze::after { animation: mirage-shimmer 4s ease-in-out infinite; }
-@keyframes mirage-shimmer { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+/* One sweep when the card appears (WebUI opened, or Mirage switched on) — not a loop. */
+.feature-card.is-on .feature-haze::after { animation: mirage-shimmer 1.9s ease-in-out; }
+@keyframes mirage-shimmer { from { left: -60%; } to { left: 130%; } }
 .feature-head { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
 .feature-glyph { flex: none; width: 42px; height: 42px; color: var(--accent); transition: filter .4s ease; }
 .feature-card.is-on .feature-glyph { filter: drop-shadow(0 0 11px rgba(129,140,248,.6)); }
