@@ -30,9 +30,11 @@ val maxKsuVersion: Int by rootProject.extra
 val minMagiskVersion: Int by rootProject.extra
 val commitHash: String by rootProject.extra
 
-android.buildFeatures {
-    androidResources = false
-    buildConfig = false
+android {
+    buildFeatures {
+        buildConfig = false
+    }
+    androidResources.enable = false
 }
 
 androidComponents.onVariants { variant ->
@@ -47,7 +49,7 @@ androidComponents.onVariants { variant ->
         group = "module"
         dependsOn(
             ":loader:assemble$variantCapped",
-            ":zygiskd:buildAndStrip",
+            ":zygiskd:buildAndStrip$variantCapped",
         )
         into(moduleDir)
         from("${rootProject.projectDir}/README.md")
@@ -78,11 +80,11 @@ androidComponents.onVariants { variant ->
             filter<FixCrLfFilter>("eol" to FixCrLfFilter.CrLf.newInstance("lf"))
         }
         into("bin") {
-            from(project(":zygiskd").layout.buildDirectory.file("rustJniLibs/android"))
+            from(project(":zygiskd").layout.buildDirectory.dir("intermediates/rust/$buildTypeLowered/jniLibs"))
             include("**/zygiskd")
         }
         into("lib") {
-            from(project(":loader").layout.buildDirectory.file("intermediates/stripped_native_libs/$variantLowered/out/lib"))
+            from(project(":loader").layout.buildDirectory.dir("intermediates/stripped_native_libs/$variantLowered/strip${variantCapped}DebugSymbols/out/lib"))
         }
 
         val root = moduleDir.get()
@@ -208,15 +210,15 @@ androidComponents.onVariants { variant ->
         group = "module"
         dependsOn(pushTask)
         doLast {
-            exec {
+            providers.exec {
                 commandLine(
                     "adb", "shell", "echo",
                     "/data/adb/ksud module install /data/local/tmp/$zipFileName",
                     "> /data/local/tmp/install.sh"
                 )
-            }
-            exec { commandLine("adb", "shell", "chmod", "755", "/data/local/tmp/install.sh") }
-            exec { commandLine("adb", "shell", "su", "-c", "/data/local/tmp/install.sh") }
+            }.result.get()
+            providers.exec { commandLine("adb", "shell", "chmod", "755", "/data/local/tmp/install.sh") }.result.get()
+            providers.exec { commandLine("adb", "shell", "su", "-c", "/data/local/tmp/install.sh") }.result.get()
         }
     }
 

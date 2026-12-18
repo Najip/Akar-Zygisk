@@ -42,13 +42,14 @@ val releaseFlags = arrayOf(
 
 android {
     buildFeatures {
-        androidResources = false
         buildConfig = false
         prefab = true
     }
+    androidResources.enable = false
 
     externalNativeBuild.cmake {
         path("src/CMakeLists.txt")
+        buildStagingDirectory = layout.buildDirectory.get().asFile
     }
 
     defaultConfig {
