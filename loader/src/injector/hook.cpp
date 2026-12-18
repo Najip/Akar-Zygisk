@@ -178,22 +178,32 @@ DCL_HOOK_FUNC(void, android_log_close) {
     old_android_log_close();
 }
 
-// We cannot directly call `dlclose` to unload ourselves, otherwise when `dlclose` returns,
-// it will return to our code which has been unmapped, causing segmentation fault.
-// Instead, we hook `pthread_attr_destroy` which will be called when VM daemon threads start.
-DCL_HOOK_FUNC(int, pthread_attr_destroy, void *target) {
-    int res = old_pthread_attr_destroy((pthread_attr_t *)target);
+// We cannot call `munmap` on our own mapping and then return normally: the return address lives
+// inside the very mapping we just destroyed, so the `ret` would jump into unmapped memory and
+// crash. The trick is to `[[clang::musttail]]` into munmap from a hooked function whose signature
+// matches `munmap(void *, size_t)`, so the tail call reuses the caller's return slot and control
+// never comes back to us. `pthread_attr_destroy` is only 1-arg; we hook the 2-arg
+// `pthread_attr_setstacksize` (void *, size_t) instead -- the ART runtime calls it on the main
+// thread while spinning up the VM daemon threads, which happens after app specialization is done.
+//
+// The loader was remote-mapped into zygote without a soinfo (remote CSOLoader), so there is no
+// dlopen handle to release; we unmap our own ELF image by the base/size captured in entry(). That
+// removes the file-backed libzygisk.so mapping from /proc/self/maps, which is exactly what Duck's
+// "maps-only module" check keys on (mapped but absent from dl_iterate_phdr). unhook_functions()
+// first restores every PLT GOT entry to the real libc/libart symbol so fork/unshare/log-close keep
+// working once our code is gone. Done only in app children (should_unmap_zygisk is set true in
+// ~ZygiskContext); zygote stays resident and hooked so it can intercept future forks.
+DCL_HOOK_FUNC(int, pthread_attr_setstacksize, void *target, size_t stacksize) {
+    int res = old_pthread_attr_setstacksize((pthread_attr_t *)target, stacksize);
 
     // Only perform unloading on the main thread
     if (gettid() != getpid())
         return res;
 
-    LOGV("pthread_attr_destroy\n");
-    // With remote-CSOLoader injection there is no dlopen handle, so the loader simply stays
-    // resident (no soinfo either way). The dlclose self-unload runs only on the legacy path.
-    if (should_unmap_zygisk && self_handle != nullptr) {
+    LOGV("pthread_attr_setstacksize\n");
+    if (should_unmap_zygisk && g_self_start != nullptr && g_self_size != 0) {
         unhook_functions();
-        [[clang::musttail]] return dlclose(self_handle);
+        [[clang::musttail]] return munmap(g_self_start, g_self_size);
     }
 
     return res;
@@ -807,7 +817,7 @@ static void hook_unloader() {
         }
     }
 
-    PLT_HOOK_REGISTER(art_dev, art_inode, pthread_attr_destroy);
+    PLT_HOOK_REGISTER(art_dev, art_inode, pthread_attr_setstacksize);
     hook_commit();
 }
 

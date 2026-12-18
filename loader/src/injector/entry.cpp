@@ -8,10 +8,17 @@ using namespace std;
 
 void *self_handle = nullptr;
 
+// Base and size of our own remote mapping, handed to us by the ptracer's remote loader
+// (rl_inject_loader). The pthread_attr_setstacksize hook in hook.cpp munmaps this region to
+// unload the loader from app children after specialization. See that hook for the full rationale.
+void *g_self_start = nullptr;
+size_t g_self_size = 0;
+
 extern "C" [[gnu::visibility("default")]]
 void entry(void* addr, size_t size) {
     LOGI("Zygisk library injected, version %s", ZKSU_VERSION);
-    (void) addr; (void) size;  // base/size of our own remote mapping, for a later self-unmap
+    g_self_start = addr;
+    g_self_size = size;
     zygiskd::Init("/data/adb/akar-zygisk-tmp");
 
     if (!zygiskd::PingHeartbeat()) {

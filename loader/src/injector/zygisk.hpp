@@ -5,6 +5,8 @@
 #include <vector>
 
 extern void *self_handle;
+extern void *g_self_start;
+extern size_t g_self_size;
 
 void hook_functions();
 
