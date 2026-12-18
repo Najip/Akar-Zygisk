@@ -1,0 +1,11 @@
+# Keep every text file with LF endings in the repository and in checkouts.
+* text=auto eol=lf
+
+# Windows-only launcher keeps CRLF.
+*.bat text eol=crlf
+
+# Binary files.
+*.jar binary
+*.png binary
+*.so binary
+module/src/mazoku binary
