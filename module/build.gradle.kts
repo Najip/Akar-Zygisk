@@ -90,6 +90,17 @@ androidComponents.onVariants { variant ->
         val root = moduleDir.get()
 
         doLast {
+            // ksud before v1.0.1 parses sepolicy.rule strictly with no notion of comments:
+            // a '#' line reaches PolicyStatement::parse, fails, and aborts the install. No ksud
+            // reads them anyway (live_patch parses non-strict), so the rationale stays in source
+            // and never ships. Runs before the hashes below are written.
+            val rule = moduleDir.get().file("sepolicy.rule").asFile
+            if (rule.exists()) rule.writeText(
+                rule.readLines()
+                    .filterNot { it.isBlank() || it.trimStart().startsWith("#") }
+                    .joinToString(separator = "\n", postfix = "\n")
+            )
+
             if (file("private_key").exists()) {
                 println("=== Guards the peace of Machikado ===")
                 val privateKey = file("private_key").readBytes()

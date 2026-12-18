@@ -23,6 +23,7 @@
 #include "misc.hpp"
 
 #include "art_method.hpp"
+#include "anon_mem.hpp"
 
 using namespace std;
 
@@ -120,8 +121,13 @@ struct ZygiskContext {
 vector<tuple<dev_t, ino_t, const char *, void **>> *plt_hook_list;
 map<string, vector<JNINativeMethod>, StringCmp> *jni_hook_list;
 bool should_unmap_zygisk = false;
+uint32_t g_settings = 0;
 
 } // namespace
+
+void set_zygisk_settings(uint32_t flags) {
+    g_settings = flags;
+}
 
 namespace {
 
@@ -413,6 +419,7 @@ bool ZygiskModule::valid() const {
     if (mod.api_version == nullptr)
         return false;
     switch (*mod.api_version) {
+        case 5:
         case 4:
         case 3:
         case 2:
@@ -568,13 +575,19 @@ void ZygiskContext::run_modules_pre() {
 
 void ZygiskContext::run_modules_post() {
     flags[POST_SPECIALIZE] = true;
+    bool any_kept = false;
     for (const auto &m : modules) {
         if (flags[APP_SPECIALIZE]) {
             m.postAppSpecialize(args.app);
         } else if (flags[SERVER_FORK_AND_SPECIALIZE]) {
             m.postServerSpecialize(args.server);
         }
+        if (!m.wantsUnload()) any_kept = true;
         m.tryUnload();
+    }
+    // Only worthwhile if a module stayed resident; a module that asked to unload left nothing.
+    if (any_kept && (g_settings & zygiskd::SETTING_ANONYMOUS_MEMORY)) {
+        anonymize_module_mappings();
     }
 }
 

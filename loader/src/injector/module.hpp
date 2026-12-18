@@ -17,11 +17,13 @@ namespace {
     using  module_abi_v2 = module_abi_v1;
     using  module_abi_v3 = module_abi_v1;
     using  module_abi_v4 = module_abi_v1;
+    using  module_abi_v5 = module_abi_v1;
 
     struct api_abi_v1;
     struct api_abi_v2;
     using  api_abi_v3 = api_abi_v2;
     struct api_abi_v4;
+    using  api_abi_v5 = api_abi_v4;
 
     union ApiTable;
 
@@ -167,6 +169,7 @@ case 2: {                              \
 }                                      \
 case 3:                                \
 case 4:                                \
+case 5:                                \
     mod.v1->method(mod.v1->impl, args);\
     break;                             \
 }
@@ -195,6 +198,7 @@ case 4:                                \
         void setOption(zygisk::Option opt);
         static uint32_t getFlags();
         void tryUnload() const { if (unload) dlclose(handle); }
+        bool wantsUnload() const { return unload; }
         void clearApi() { memset(&api, 0, sizeof(api)); }
         int getId() const { return id; }
 

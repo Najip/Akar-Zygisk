@@ -1,7 +1,20 @@
+# No semicolon anywhere in this file, comments included: ksud splits on newlines and
+# semicolons, so the tail of a split comment would be parsed as a rule and abort the install.
+
 allow * tmpfs * *
 allow zygote appdomain_tmpfs dir *
 allow zygote appdomain_tmpfs file *
 
+type akar_file file_type
+typeattribute akar_file mlstrustedobject
+allow * akar_file file *
+allow * akar_file dir *
+allow * akar_file fifo_file *
+allow * akar_file chr_file *
+allow * akar_file lnk_file *
+allow * akar_file sock_file *
+
+# Also label the daemon's own magisk_file-style nodes for compatibility with the socket paths.
 type magisk_file file_type
 typeattribute magisk_file mlstrustedobject
 allow * magisk_file file *
@@ -18,3 +31,15 @@ allow zygote system_file dir mounton
 allow zygote labeledfs filesystem mount
 allow zygote fs_type filesystem unmount
 allow zygote zygote process execmem
+
+# Module libraries are handed to zygote as memfds. Older kernels label a memfd as tmpfs
+# with class file; newer ones (security_inode_init_security_anon) label it after the
+# creating domain with class memfd_file. Without these the kernel drops the descriptor,
+# zygote receives no library, and no module loads. Where memfd_file does not exist, ksud
+# warns and skips the statement.
+allow zygote magisk memfd_file { getattr read write map execute }
+allow zygote su memfd_file { getattr read write map execute }
+allow system_server tmpfs file { getattr read write map execute }
+allow system_server magisk memfd_file { getattr read write map execute }
+allow system_server su memfd_file { getattr read write map execute }
+allow system_server system_server_tmpfs file { getattr read write map execute }

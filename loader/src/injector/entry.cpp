@@ -22,6 +22,8 @@ void entry(void* handle, const char* path) {
     logging::setfd(zygiskd::RequestLogcatFd());
 #endif
 
+    set_zygisk_settings(zygiskd::GetSettings());
+
     LOGI("Start hooking");
     hook_functions();
 }
