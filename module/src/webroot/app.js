@@ -1,4 +1,4 @@
-/* Akar Zygisk WebUI. Three tabs: Status (is it working, and why not), Modules (loaded
+/* AkarZygisk WebUI. Three tabs: Status (is it working, and why not), Modules (loaded
    Zygisk + detected ZN API modules), Settings (anonymous memory, log export, theme,
    language, links). Plain JS, no build step; talks to the root manager through `ksu`. */
 (function () {
@@ -11,7 +11,7 @@
   const CONFIG = DATA + '/config';
   const AKAR = MOD + '/akar.sh';
   const THEME_KEY = 'akar_theme';
-  const REPO_URL = 'https://github.com/Najip/Akar-Zygisk';
+  const REPO_URL = 'https://github.com/Najip/AkarZygisk';
   const USER_URL = 'https://github.com/Najip';
   const RELEASES_URL = REPO_URL + '/releases';
 
@@ -229,18 +229,32 @@
     return r.ok;
   }
 
+  const MIRAGE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 7q2.5 -3 5 0t5 0t5 0t5 0"/><path d="M2 12q2.5 -3 5 0t5 0t5 0t5 0" opacity=".6"/><path d="M2 17q2.5 -3 5 0t5 0t5 0t5 0" opacity=".32"/></svg>';
   function memCard() {
     const on = state.config.memory_type === 'anonymous';
     const sw = h('input', { type: 'checkbox', 'aria-label': t('set.memTitle') });
     sw.checked = on;
+    const stateEl = h('div', { class: 'feature-state' }, on ? t('set.memOn') : t('set.memOff'));
+    const glyph = h('div', { class: 'feature-glyph' });
+    glyph.innerHTML = MIRAGE_SVG;
+    const card = h('div', { class: 'card feature-card mirage' + (on ? ' is-on' : '') },
+      h('div', { class: 'feature-haze' }),
+      h('div', { class: 'feature-head' },
+        glyph,
+        h('div', { class: 'feature-titles' },
+          h('div', { class: 'feature-name' }, t('set.memTitle'), h('span', { class: 'pill signature' }, t('set.memTag'))),
+          stateEl),
+        h('label', { class: 'switch glow' }, sw, h('span', { class: 'slider' }))),
+      h('div', { class: 'feature-desc' }, t('set.memDesc')));
     sw.addEventListener('change', async () => {
-      state.config.memory_type = sw.checked ? 'anonymous' : 'default';
-      await writeConfig();
+      const want = sw.checked;
+      state.config.memory_type = want ? 'anonymous' : 'default';
+      const ok = await writeConfig();
+      if (ok === false) { sw.checked = !want; state.config.memory_type = want ? 'default' : 'anonymous'; return; }
+      card.classList.toggle('is-on', want);
+      stateEl.textContent = want ? t('set.memOn') : t('set.memOff');
     });
-    return h('div', { class: 'card' },
-      h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('set.memTitle')), h('div', { class: 'setting-desc' }, t('set.memDesc'))),
-        h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))));
+    return card;
   }
 
   function umountCard() {
@@ -276,7 +290,7 @@
     if (state.upd.busy) return;
     state.upd.busy = true; if (active === 'settings') render();
     try {
-      const r = await fetch('https://api.github.com/repos/Najip/Akar-Zygisk/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } });
+      const r = await fetch('https://api.github.com/repos/Najip/AkarZygisk/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error('http ' + r.status);
       const list = await r.json();
       const rel = (list || []).find((x) => x && !x.draft && !x.prerelease && !/-/.test(String(x.tag_name || '')));

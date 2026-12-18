@@ -129,6 +129,38 @@ nav button.on {
 .switch input:checked + .slider::before { transform: translateX(20px); }
 .switch input:disabled + .slider { opacity: .5; cursor: default; }
 
+/* Signature feature card — Mirage. Set apart from the plain setting cards: a gradient
+   hairline border, a soft tinted haze that drifts across while the feature is on, a glyph
+   that lights up, and a glowing switch. */
+.feature-card { position: relative; overflow: hidden; }
+.feature-card.mirage {
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(135deg, #22d3ee, #818cf8 55%, #e879f9) border-box;
+}
+.feature-haze { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s ease;
+  background: radial-gradient(120% 90% at 85% -10%, rgba(129,140,248,.22), transparent 60%),
+              radial-gradient(90% 80% at 0% 110%, rgba(34,211,238,.18), transparent 55%); }
+.feature-card.is-on .feature-haze { opacity: 1; }
+.feature-haze::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255,255,255,.10) 45%, rgba(255,255,255,.16) 50%, transparent);
+  transform: skewX(-12deg); }
+.feature-card.is-on .feature-haze::after { animation: mirage-shimmer 4s ease-in-out infinite; }
+@keyframes mirage-shimmer { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+.feature-head { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
+.feature-glyph { flex: none; width: 42px; height: 42px; color: var(--accent); transition: filter .4s ease; }
+.feature-card.is-on .feature-glyph { filter: drop-shadow(0 0 11px rgba(129,140,248,.6)); }
+.feature-glyph svg { width: 100%; height: 100%; display: block; }
+.feature-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.feature-name { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; letter-spacing: .2px; }
+.feature-state { font-size: 12px; font-weight: 600; color: var(--text-muted); transition: color .3s ease; }
+.feature-card.is-on .feature-state { color: var(--accent); }
+.feature-desc { position: relative; z-index: 1; margin: 12px 2px 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+.pill.signature { background: linear-gradient(135deg, rgba(34,211,238,.20), rgba(232,121,249,.20)); color: var(--accent); }
+.switch.glow input:checked + .slider { box-shadow: 0 0 0 1px rgba(129,140,248,.45), 0 0 13px rgba(129,140,248,.5); }
+@media (prefers-reduced-motion: reduce) { .feature-card.is-on .feature-haze::after { animation: none; } }
+
 /* buttons */
 .btn { -webkit-appearance: none; appearance: none; background: var(--surface-alt); border: 1px solid var(--btn-border, var(--border)); color: var(--text); border-radius: 10px; padding: 8px 13px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .btn.primary { background: var(--accent-soft); border-color: transparent; color: var(--accent); }

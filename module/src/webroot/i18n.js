@@ -1,11 +1,11 @@
-/* Akar Zygisk WebUI translations: English (default), Chinese, Indonesian. */
+/* AkarZygisk WebUI translations: English (default), Chinese, Indonesian. */
 (function (root) {
   'use strict';
   const LANG_KEY = 'akar_lang';
   const SUPPORTED = ['en', 'zh', 'id'];
   const I18N = {
     en: {
-      'app.title': 'Akar Zygisk',
+      'app.title': 'AkarZygisk',
       'app.sub': 'Standalone Zygisk for KernelSU and Magisk',
       'app.loading': 'Loading…',
       'tab.status': 'Status',
@@ -56,14 +56,17 @@
       'mod.countPlural': '{n} modules',
 
       'set.memTitle': 'Mirage',
-      'set.memDesc': 'Mirage moves module code out of its file-backed memory into anonymous memory after an app is specialized, so it leaves no backing file. Experimental — turn off if an app misbehaves. Applies to apps started after the change.',
+      'set.memTag': 'Signature',
+      'set.memOn': 'Active · module code masked',
+      'set.memOff': 'Off',
+      'set.memDesc': 'After an app starts, Mirage lifts its module code out of the file-backed pages and re-seats it in anonymous memory — so a scan of the process maps finds live code with nothing on disk behind it. Experimental: it only touches apps opened after you switch it on, so turn it off if one misbehaves.',
       'set.umountTitle': 'Module unmount',
       'set.umountDesc': 'Let Akar hide module and root mounts from apps on the denylist, using its own unmount. Off by default.',
       'set.umountOwned': 'Handled by {owner} — Akar leaves unmounting to it to avoid conflicts.',
       'owner.susfs': 'SUSFS',
       'owner.ksu': 'KernelSU kernel umount',
       'upd.title': 'Updates',
-      'upd.desc': 'Checks the GitHub releases of Akar Zygisk. Flash a new version from your root manager.',
+      'upd.desc': 'Checks the GitHub releases of AkarZygisk. Flash a new version from your root manager.',
       'upd.installed': 'Installed',
       'upd.latest': 'Latest',
       'upd.none': 'none',
@@ -91,7 +94,7 @@
       'err.noBridge': 'No root manager bridge'
     },
     zh: {
-      'app.title': 'Akar Zygisk',
+      'app.title': 'AkarZygisk',
       'app.sub': '适用于 KernelSU 与 Magisk 的独立 Zygisk',
       'app.loading': '加载中…',
       'tab.status': '状态', 'tab.modules': '模块', 'tab.settings': '设置',
@@ -113,12 +116,15 @@
       'mod.znNote': '从 zn_modules.txt 检测。加载 ZN API 模块需要 ZN 运行时,此构建尚未包含。',
       'mod.companion': '伴生进程', 'mod.targets': '目标:{t}',
       'mod.count': '{n} 个模块', 'mod.countPlural': '{n} 个模块',
-      'set.memTitle': 'Mirage(匿名内存)',
-      'set.memDesc': '应用特化后,将模块代码从文件映射内存移至匿名内存。实验性——如应用异常请关闭。对更改后启动的应用生效。',
+      'set.memTitle': 'Mirage',
+      'set.memTag': '招牌',
+      'set.memOn': '已启用 · 模块代码已隐匿',
+      'set.memOff': '关闭',
+      'set.memDesc': '应用启动后,Mirage 将其模块代码从文件映射页移入匿名内存——于是扫描进程映射时只见运行中的代码,磁盘上却无迹可寻。实验性:仅对开启后启动的应用生效,如某应用异常请关闭。',
       'set.umountTitle': '模块卸载', 'set.umountDesc': '让 Akar 用自己的卸载,对排除列表中的应用隐藏模块与 Root 挂载。默认关闭。',
       'set.umountOwned': '由 {owner} 处理——Akar 不再卸载以避免冲突。',
       'owner.susfs': 'SUSFS', 'owner.ksu': 'KernelSU 内核卸载',
-      'upd.title': '更新', 'upd.desc': '检查 Akar Zygisk 的 GitHub 发行版。请从 Root 管理器刷入新版本。',
+      'upd.title': '更新', 'upd.desc': '检查 AkarZygisk 的 GitHub 发行版。请从 Root 管理器刷入新版本。',
       'upd.installed': '已安装', 'upd.latest': '最新', 'upd.none': '无', 'upd.check': '检查更新', 'upd.open': '打开 {tag}', 'upd.failed': '检查更新失败',
       'set.logTitle': '保存日志到下载', 'set.logDesc': '将守护进程日志与近期 logcat 收集为下载目录中的文本文件。账号名与邮箱已移除。',
       'set.logBtn': '保存日志', 'set.logSaved': '已保存到 {f}', 'set.logFail': '无法保存日志', 'set.collecting': '收集中…',
@@ -130,7 +136,7 @@
       'err.noBridge': '无 Root 管理器桥接'
     },
     id: {
-      'app.title': 'Akar Zygisk',
+      'app.title': 'AkarZygisk',
       'app.sub': 'Zygisk mandiri untuk KernelSU dan Magisk',
       'app.loading': 'Memuat…',
       'tab.status': 'Status', 'tab.modules': 'Modul', 'tab.settings': 'Pengaturan',
@@ -152,12 +158,15 @@
       'mod.znNote': 'Terdeteksi dari zn_modules.txt. Memuat modul ZN API butuh runtime ZN, belum ada di build ini.',
       'mod.companion': 'pendamping', 'mod.targets': 'Target: {t}',
       'mod.count': '{n} modul', 'mod.countPlural': '{n} modul',
-      'set.memTitle': 'Mirage (memori anonim)',
-      'set.memDesc': 'Setelah aplikasi dispesialisasi, pindahkan kode modul dari memori berbasis berkas ke memori anonim. Eksperimental — matikan bila aplikasi bermasalah. Berlaku untuk aplikasi yang dimulai setelah perubahan.',
+      'set.memTitle': 'Mirage',
+      'set.memTag': 'Andalan',
+      'set.memOn': 'Aktif · kode modul disamarkan',
+      'set.memOff': 'Nonaktif',
+      'set.memDesc': 'Setelah aplikasi berjalan, Mirage memindahkan kode modulnya dari halaman berbasis berkas ke memori anonim — sehingga pemindaian peta proses menemukan kode aktif tanpa jejak di penyimpanan. Eksperimental: hanya berlaku untuk aplikasi yang dibuka setelah dinyalakan, jadi matikan bila ada aplikasi bermasalah.',
       'set.umountTitle': 'Unmount modul', 'set.umountDesc': 'Biarkan Akar menyembunyikan mount modul dan root dari aplikasi di denylist, dengan unmount-nya sendiri. Mati secara bawaan.',
       'set.umountOwned': 'Ditangani oleh {owner} — Akar tidak ikut unmount agar tidak bentrok.',
       'owner.susfs': 'SUSFS', 'owner.ksu': 'KernelSU kernel umount',
-      'upd.title': 'Pembaruan', 'upd.desc': 'Memeriksa rilis GitHub Akar Zygisk. Pasang versi baru dari manajer root Anda.',
+      'upd.title': 'Pembaruan', 'upd.desc': 'Memeriksa rilis GitHub AkarZygisk. Pasang versi baru dari manajer root Anda.',
       'upd.installed': 'Terpasang', 'upd.latest': 'Terbaru', 'upd.none': 'tidak ada', 'upd.check': 'Periksa pembaruan', 'upd.open': 'Buka {tag}', 'upd.failed': 'Pemeriksaan pembaruan gagal',
       'set.logTitle': 'Simpan log ke Download', 'set.logDesc': 'Kumpulkan log daemon dan logcat terbaru ke berkas teks di Download. Nama akun dan alamat email dihapus.',
       'set.logBtn': 'Simpan log', 'set.logSaved': 'Tersimpan di {f}', 'set.logFail': 'Gagal menyimpan log', 'set.collecting': 'Mengumpulkan…',
