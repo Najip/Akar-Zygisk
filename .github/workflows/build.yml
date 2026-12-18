@@ -102,7 +102,7 @@ jobs:
       # Rolling canary: push to main republishes under the reusable "canary" tag, so the
       # release date is the build date and the download link stays stable.
       - name: Publish rolling canary
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
