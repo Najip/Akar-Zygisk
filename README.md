@@ -1,78 +1,53 @@
 # Akar Zygisk
 
-Open-source rebuild of **Zygisk Next** — the standalone implementation of Zygisk for rooted Android.
+A standalone implementation of **Zygisk** for KernelSU and Magisk, with a status WebUI.
 
-Akar Zygisk restores the original GPL-3.0 source of Zygisk Next (the legacy branch of
-[Dr-TSNG/ZygiskNext](https://github.com/Dr-TSNG/ZygiskNext)) and adds the public
-Zygisk Next API (`zygisk_next_api.h`) on top, so both standard Zygisk modules and
-Zygisk Next API modules work.
+Zygisk is the layer that lets Zygisk modules run their own code inside zygote, system_server
+and every app process. Magisk ships its own; KernelSU and APatch need a standalone one. Akar
+Zygisk provides that, and reports its state in a small WebUI so you can see at a glance whether
+injection is working.
 
-## What it is
+## Features
 
-Zygisk is the code-injection layer that lets Zygisk modules run custom code inside
-zygote, system_server and every app process. Magisk ships its own Zygisk; KernelSU
-and APatch need a standalone implementation. Zygisk Next provided that, and became
-closed source at version v4-0.9.2. Akar Zygisk is the open-source rebuild:
+- Works with current KernelSU (the driver/ioctl interface) as well as older builds, and with
+  Magisk.
+- Loads standard Zygisk modules (API v5) and detects Zygisk Next API modules.
+- Android 17 and newer Zygote signatures, so injection keeps working on newer ROM ports.
+- A status WebUI: Active / Error at a glance, the loaded modules, device and root info, a
+  redacted log export, theme and language.
+- **Mirage** — optional anonymous module memory.
+- Module unmount that stands aside when SUSFS or KernelSU already handle it.
 
-- **`zygiskd`** — a Rust root daemon. Loads each module's `zygisk/<abi>.so` into a
-  sealed memfd, listens on a unix socket, passes file descriptors to zygote, and
-  spawns companions.
-- **`loader`** — a C++ library injected into zygote. PLT-hooks `libandroid_runtime.so`
-  (via lsplt) to implement the Zygisk fork/specialize lifecycle, FD sanitization,
-  denylist unmount, JNI hooking and self-unload.
-- **`module`** — the flashable module (customize.sh, post-fs-data.sh, service.sh,
-  sepolicy.rule, zygisk-ctl.sh, mazoku, ptracer).
-- **`zygisk_next_api.h`** — the public Zygisk Next API header (v4), implemented by
-  the loader so modules can use `ZygiskNextAPI`, `ZygiskNextModule`,
-  `ZygiskNextCompanionModule` and the HyperOS runtime.
+## WebUI
 
-## Origin
-
-| | |
-|---|---|
-| Source | [Dr-TSNG/ZygiskNext](https://github.com/Dr-TSNG/ZygiskNext), `legacy` branch |
-| License (source) | GPL-3.0, as published by the original authors |
-| License change | Closed at v4-0.9.2; pre-v4-0.9.2 history stays GPL-3.0 |
-| API | `zygisk_next_api.h`, `ZYGISK_NEXT_API_VERSION 4` |
-| Rebuild | Akar Zygisk (this repo) |
-
-## Status
-
-Under construction — importing and renaming the legacy source, then adding the
-Zygisk Next API layer.
+Open the module in your root manager (KernelSU, APatch or a WebUI host such as MMRL). The
+Status tab shows whether Zygisk is working and, if not, why; Modules lists what is loaded;
+Settings holds the options above. English, Chinese and Indonesian, with light, dark and AMOLED
+themes.
 
 ## Building
 
-Requires the Android NDK (C++ cross-compile for the loader) and Rust with the
-Android targets (for `zygiskd`), plus Gradle/JDK to assemble the module zip.
+Needs the Android SDK with NDK r27c, and Rust with the Android targets.
 
 ```sh
-# Rust targets (once)
 rustup target add aarch64-linux-android armv7-linux-androideabi \
     x86_64-linux-android i686-linux-android
+cargo install cargo-ndk
 
-# Build (see build scripts once present)
+./gradlew zipRelease      # module/build/outputs/release/Akar-Zygisk-*-release.zip
 ```
 
 ## Layout
 
 ```
-akar-zygisk/
-├── loader/            C++ loader injected into zygote
-│   └── src/
-│       ├── injector/  hook.cpp, entry.cpp, module.hpp (Zygisk lifecycle)
-│       ├── ptracer/   zygisk-ptrace monitor
-│       ├── common/    daemon, dl, files, logging, socket_utils
-│       ├── include/   api.hpp (standard Zygisk API), daemon.h, ...
-│       └── external/  lsplt (PLT hook library, submodule)
-├── zygiskd/           Rust root daemon
-│   └── src/           zygiskd.rs, companion.rs, root_impl/{kernelsu,magisk}.rs
-├── module/            flashable module scripts
-│   └── src/           customize.sh, post-fs-data.sh, service.sh, sepolicy.rule, ...
-├── zygisk_next_api.h  public Zygisk Next API header (v4)
-└── README.md
+loader/     C++ injected into zygote (Zygisk lifecycle, hooks, unmount, Mirage) + ptrace monitor
+zygiskd/    Rust root daemon (root detection, module loading, settings, logging, status)
+module/     flashable module: scripts, sepolicy, WebUI (webroot/), akar.sh helper
 ```
 
-## License
+## Credits and license
 
-GPL-3.0, inherited from the original Zygisk Next source. See `LICENSE`.
+Akar Zygisk is licensed under **GPL-3.0**. It builds on the open-source (pre-v4-0.9.2) Zygisk
+Next source, itself based on topjohnwu's Zygisk, both under GPL-3.0 — with thanks to their
+authors and to the wider KernelSU, LSPosed and SUSFS communities. See `LICENSE`, and the
+copyright headers in the source files, for the full terms.
