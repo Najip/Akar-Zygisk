@@ -25,6 +25,7 @@
 #include "art_method.hpp"
 #include "anon_mem.hpp"
 #include <sys/system_properties.h>
+#include "akar_cso.h"
 
 using namespace std;
 
@@ -573,10 +574,16 @@ void ZygiskContext::run_modules_pre() {
         auto& m = ms[i];
         snprintf(tb, sizeof(tb), "inject[%d]: load '%s'", getpid(), m.name.c_str());
         boot_trace(tb);
-        if (void* handle = DlopenMem(m.memfd, RTLD_NOW);
-            void* entry = handle ? dlsym(handle, "zygisk_module_entry") : nullptr) {
+        // Load the module with CSOLoader (a custom ELF loader) instead of the system linker,
+        // so it never gets a soinfo in the linker's solist that detectors walk. The module
+        // arrives as a memfd, which CSOLoader reads through /proc/self/fd.
+        char fdpath[64];
+        snprintf(fdpath, sizeof(fdpath), "/proc/self/fd/%d", (int) m.memfd);
+        if (void* handle = akar_cso_load(fdpath);
+            void* entry = handle ? akar_cso_sym(handle, "zygisk_module_entry") : nullptr) {
             modules.emplace_back(i, handle, entry);
-            register_module_range(entry);
+        } else if (handle) {
+            akar_cso_unload(handle);
         }
     }
     boot_trace("inject: all modules loaded, specializing");

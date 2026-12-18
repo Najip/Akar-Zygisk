@@ -2,6 +2,7 @@
 
 #include <dlfcn.h>
 #include "api.hpp"
+#include "akar_cso.h"
 
 namespace {
 
@@ -197,7 +198,7 @@ case 5:                                \
         int getModuleDir() const;
         void setOption(zygisk::Option opt);
         static uint32_t getFlags();
-        void tryUnload() const { if (unload) dlclose(handle); }
+        void tryUnload() const { if (unload) akar_cso_unload(handle); }
         bool wantsUnload() const { return unload; }
         void clearApi() { memset(&api, 0, sizeof(api)); }
         int getId() const { return id; }
