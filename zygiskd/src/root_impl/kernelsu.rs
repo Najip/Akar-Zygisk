@@ -1,77 +1,311 @@
-use crate::constants::{MAX_KSU_VERSION, MIN_KSU_VERSION};
+//! KernelSU detection and per-uid queries.
+//!
+//! KernelSU has two ways to talk to it:
+//!
+//! * **Driver fd + ioctl** (current KernelSU, version code 30000+ and late 1.x builds).
+//!   A process asks for a driver file descriptor with a `reboot()` "knock": magic
+//!   `0xDEADBEEF` / `0xCAFEBABE`, and the kernel writes the new fd to the 4th argument.
+//!   Commands are `_IOC(dir, 'K', nr, size)` ioctls on that fd
+//!   (see `kernel/include/uapi/supercall.h` in tiann/KernelSU).
+//! * **prctl** (older KernelSU): `prctl(0xDEADBEEF, cmd, ...)`. Current KernelSU no longer
+//!   answers it at all, which is why a prctl-only daemon sees "no root" there.
+//!
+//! The driver is tried first, then prctl. The result is detected once and cached.
 
-const KERNEL_SU_OPTION: u32 = 0xdeadbeefu32;
+use crate::constants::MIN_KSU_VERSION;
+use log::{info, warn};
+use std::fs;
+use std::os::fd::RawFd;
+use std::sync::OnceLock;
 
-const CMD_GET_VERSION: usize = 2;
-const CMD_UID_GRANTED_ROOT: usize = 12;
-const CMD_UID_SHOULD_UMOUNT: usize = 13;
+/// How we talk to KernelSU.
+#[derive(Clone, Copy, Debug)]
+pub enum Channel {
+    /// ioctl on a KernelSU driver fd.
+    Driver(RawFd),
+    /// legacy prctl interface.
+    Prctl,
+}
 
+#[derive(Clone, Copy, Debug)]
 pub enum Version {
     Supported,
     TooOld,
-    Abnormal,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Detected {
+    channel: Channel,
+    version_code: i32,
+    version: Version,
+}
+
+static DETECTED: OnceLock<Option<Detected>> = OnceLock::new();
+
+// ---- driver interface ----
+
+const KSU_INSTALL_MAGIC1: u32 = 0xDEAD_BEEF;
+const KSU_INSTALL_MAGIC2: u32 = 0xCAFE_BABE;
+
+/// `_IOC(dir, 'K', nr, size)` as defined in `<asm-generic/ioctl.h>`.
+const fn ksu_ioc(dir: u32, nr: u32, size: u32) -> u32 {
+    (dir << 30) | (size << 16) | ((b'K' as u32) << 8) | nr
+}
+const IOC_WRITE: u32 = 1;
+const IOC_READ: u32 = 2;
+
+/// `_IOR('K', 2, struct ksu_get_info_cmd)`: 4 x u32 (uapi 2+).
+const KSU_IOCTL_GET_INFO: u32 = ksu_ioc(IOC_READ, 2, 16);
+/// `_IOC(_IOC_READ, 'K', 2, 0)`: the first driver builds (3 x u32 reply).
+const KSU_IOCTL_GET_INFO_LEGACY: u32 = ksu_ioc(IOC_READ, 2, 0);
+const KSU_IOCTL_UID_GRANTED_ROOT: u32 = ksu_ioc(IOC_READ | IOC_WRITE, 8, 0);
+const KSU_IOCTL_UID_SHOULD_UMOUNT: u32 = ksu_ioc(IOC_READ | IOC_WRITE, 9, 0);
+/// Returns the manager's app id (older builds returned the full uid; both compare by app id).
+const KSU_IOCTL_GET_MANAGER_APPID: u32 = ksu_ioc(IOC_READ, 10, 0);
+
+#[repr(C)]
+#[derive(Default)]
+struct GetInfoCmd {
+    version: u32,
+    flags: u32,
+    features: u32,
+    uapi_version: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct UidQueryCmd {
+    uid: u32,
+    answer: u8,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct ManagerAppIdCmd {
+    appid: u32,
+}
+
+const PER_USER_RANGE: u32 = 100_000;
+
+fn ioctl<T>(fd: RawFd, request: u32, arg: &mut T) -> bool {
+    // SAFETY: `arg` is a valid #[repr(C)] struct the kernel reads and writes.
+    unsafe { libc::ioctl(fd, request as _, arg as *mut T) >= 0 }
+}
+
+/// A driver fd we already hold (for example inherited), so no second knock is needed.
+fn find_driver_fd() -> Option<RawFd> {
+    for entry in fs::read_dir("/proc/self/fd").ok()?.flatten() {
+        if let Ok(target) = fs::read_link(entry.path()) {
+            let target = target.to_string_lossy();
+            if target.ends_with("[ksu_driver]") {
+                return entry.file_name().to_string_lossy().parse().ok();
+            }
+        }
+    }
+    None
+}
+
+/// Ask KernelSU for a driver fd. On a kernel without KernelSU, `reboot()` just fails
+/// with EINVAL/EPERM: the magic numbers are not the real reboot magic.
+fn knock_driver_fd() -> Option<RawFd> {
+    let mut fd: libc::c_int = -1;
+    // SAFETY: raw syscall; the kernel writes an int to the pointer we pass as the 4th arg.
+    unsafe {
+        libc::syscall(
+            libc::SYS_reboot,
+            KSU_INSTALL_MAGIC1 as libc::c_long,
+            KSU_INSTALL_MAGIC2 as libc::c_long,
+            0 as libc::c_long,
+            &mut fd as *mut libc::c_int,
+        );
+    }
+    (fd >= 0).then_some(fd)
+}
+
+fn driver_version(fd: RawFd) -> Option<i32> {
+    let mut cmd = GetInfoCmd::default();
+    if ioctl(fd, KSU_IOCTL_GET_INFO, &mut cmd) || ioctl(fd, KSU_IOCTL_GET_INFO_LEGACY, &mut cmd) {
+        let code = cmd.version as i32;
+        if code > 0 {
+            if cmd.uapi_version > 0 {
+                info!("KernelSU driver: version {} uapi {}", code, cmd.uapi_version);
+            } else {
+                info!("KernelSU driver: version {}", code);
+            }
+            return Some(code);
+        }
+    }
+    None
+}
+
+// ---- legacy prctl interface ----
+
+const KERNEL_SU_OPTION: i32 = 0xDEAD_BEEF_u32 as i32;
+const CMD_GET_VERSION: usize = 2;
+const CMD_UID_GRANTED_ROOT: usize = 12;
+const CMD_UID_SHOULD_UMOUNT: usize = 13;
+const CMD_GET_MANAGER_UID: usize = 16;
+
+fn prctl_version() -> Option<i32> {
+    let mut version: i32 = 0;
+    // SAFETY: KernelSU writes the version to the pointer; other kernels ignore the call.
+    unsafe {
+        libc::prctl(
+            KERNEL_SU_OPTION,
+            CMD_GET_VERSION,
+            &mut version as *mut i32,
+            0usize,
+            0usize,
+        )
+    };
+    (version > 0).then_some(version)
+}
+
+/// prctl commands reply through two out-pointers: the answer and a "handled" marker that
+/// KernelSU sets to its magic number.
+fn prctl_query(cmd: usize, uid: i32) -> Option<bool> {
+    // KernelSU writes a C bool (one byte) here; a u32 keeps any wider write in bounds.
+    let mut answer: u32 = 0;
+    let mut handled: u32 = 0;
+    // SAFETY: both pointers are valid for the duration of the call.
+    unsafe {
+        libc::prctl(
+            KERNEL_SU_OPTION,
+            cmd,
+            uid as usize,
+            &mut answer as *mut u32 as usize,
+            &mut handled as *mut u32 as usize,
+        )
+    };
+    (handled == KERNEL_SU_OPTION as u32).then_some(answer & 0xff != 0)
+}
+
+// ---- detection ----
+
+fn detect() -> Option<Detected> {
+    let version_of = |code: i32| {
+        if code >= MIN_KSU_VERSION {
+            Version::Supported
+        } else {
+            Version::TooOld
+        }
+    };
+
+    if let Some(fd) = find_driver_fd().or_else(knock_driver_fd) {
+        if let Some(code) = driver_version(fd) {
+            return Some(Detected {
+                channel: Channel::Driver(fd),
+                version_code: code,
+                version: version_of(code),
+            });
+        }
+        // An fd that does not answer GET_INFO is useless; do not keep it open.
+        // SAFETY: we own this fd.
+        unsafe { libc::close(fd) };
+        warn!("KernelSU driver fd did not answer GET_INFO, trying prctl");
+    }
+
+    let code = prctl_version()?;
+    info!("KernelSU (prctl): version {}", code);
+    Some(Detected {
+        channel: Channel::Prctl,
+        version_code: code,
+        version: version_of(code),
+    })
+}
+
+fn detected() -> Option<&'static Detected> {
+    DETECTED.get_or_init(detect).as_ref()
 }
 
 pub fn get_kernel_su() -> Option<Version> {
-    let mut version = 0;
-    unsafe {
-        libc::prctl(
-            KERNEL_SU_OPTION as i32,
-            CMD_GET_VERSION,
-            &mut version as *mut i32,
-            0,
-            0,
-        )
-    };
-    const MAX_OLD_VERSION: i32 = MIN_KSU_VERSION - 1;
-    match version {
-        0 => None,
-        MIN_KSU_VERSION..=MAX_KSU_VERSION => Some(Version::Supported),
-        1..=MAX_OLD_VERSION => Some(Version::TooOld),
-        _ => Some(Version::Abnormal),
+    detected().map(|d| d.version)
+}
+
+/// "32145 (driver)" or "11986 (prctl)", for the status line and the WebUI.
+pub fn describe() -> String {
+    match detected() {
+        Some(d) => format!(
+            "{} ({})",
+            d.version_code,
+            match d.channel {
+                Channel::Driver(_) => "driver",
+                Channel::Prctl => "prctl",
+            }
+        ),
+        None => "not found".to_string(),
     }
 }
 
 pub fn uid_granted_root(uid: i32) -> bool {
-    let mut result: u32 = 0;
-    let mut granted = false;
-    unsafe {
-        libc::prctl(
-            KERNEL_SU_OPTION as i32,
-            CMD_UID_GRANTED_ROOT,
-            uid,
-            &mut granted as *mut bool,
-            &mut result as *mut u32,
-        )
-    };
-    if result != KERNEL_SU_OPTION {
-        log::warn!("uid_granted_root failed");
+    match detected().map(|d| d.channel) {
+        Some(Channel::Driver(fd)) => {
+            let mut cmd = UidQueryCmd { uid: uid as u32, answer: 0 };
+            ioctl(fd, KSU_IOCTL_UID_GRANTED_ROOT, &mut cmd) && cmd.answer != 0
+        }
+        Some(Channel::Prctl) => prctl_query(CMD_UID_GRANTED_ROOT, uid).unwrap_or_else(|| {
+            warn!("uid_granted_root: KernelSU did not answer");
+            false
+        }),
+        None => false,
     }
-    granted
 }
 
 pub fn uid_should_umount(uid: i32) -> bool {
-    let mut result: u32 = 0;
-    let mut umount = false;
-    unsafe {
-        libc::prctl(
-            KERNEL_SU_OPTION as i32,
-            CMD_UID_SHOULD_UMOUNT,
-            uid,
-            &mut umount as *mut bool,
-            &mut result as *mut u32,
-        )
-    };
-    if result != KERNEL_SU_OPTION {
-        log::warn!("uid_granted_root failed");
+    match detected().map(|d| d.channel) {
+        Some(Channel::Driver(fd)) => {
+            let mut cmd = UidQueryCmd { uid: uid as u32, answer: 0 };
+            ioctl(fd, KSU_IOCTL_UID_SHOULD_UMOUNT, &mut cmd) && cmd.answer != 0
+        }
+        Some(Channel::Prctl) => prctl_query(CMD_UID_SHOULD_UMOUNT, uid).unwrap_or_else(|| {
+            warn!("uid_should_umount: KernelSU did not answer");
+            false
+        }),
+        None => false,
     }
-    umount
 }
 
-// TODO: signature
 pub fn uid_is_manager(uid: i32) -> bool {
-    if let Ok(s) = rustix::fs::stat("/data/user_de/0/me.weishu.kernelsu") {
-        return s.st_uid == uid as u32;
+    let appid = (uid as u32) % PER_USER_RANGE;
+    match detected().map(|d| d.channel) {
+        Some(Channel::Driver(fd)) => {
+            let mut cmd = ManagerAppIdCmd::default();
+            if ioctl(fd, KSU_IOCTL_GET_MANAGER_APPID, &mut cmd) {
+                return cmd.appid != 0 && cmd.appid % PER_USER_RANGE == appid;
+            }
+            manager_by_path(uid)
+        }
+        Some(Channel::Prctl) => {
+            let mut manager_uid: u32 = 0;
+            let mut handled: u32 = 0;
+            // SAFETY: both pointers are valid for the duration of the call.
+            unsafe {
+                libc::prctl(
+                    KERNEL_SU_OPTION,
+                    CMD_GET_MANAGER_UID,
+                    &mut manager_uid as *mut u32 as usize,
+                    0usize,
+                    &mut handled as *mut u32 as usize,
+                )
+            };
+            if handled == KERNEL_SU_OPTION as u32 {
+                return manager_uid % PER_USER_RANGE == appid;
+            }
+            manager_by_path(uid)
+        }
+        None => false,
     }
-    false
+}
+
+/// Fallback when the kernel cannot tell us: the managers' data folders are owned by their uid.
+fn manager_by_path(uid: i32) -> bool {
+    const MANAGERS: &[&str] = &[
+        "/data/user_de/0/me.weishu.kernelsu",
+        "/data/user_de/0/com.rifsxd.ksunext",
+    ];
+    MANAGERS.iter().any(|path| {
+        rustix::fs::stat(*path)
+            .map(|s| s.st_uid % PER_USER_RANGE == (uid as u32) % PER_USER_RANGE)
+            .unwrap_or(false)
+    })
 }

@@ -1,19 +1,14 @@
 mod companion;
 mod constants;
 mod dl;
+mod logfile;
 mod root_impl;
+mod settings;
 mod utils;
+mod zn;
 mod zygiskd;
 
 use crate::constants::ZKSU_VERSION;
-
-fn init_android_logger(tag: &str) {
-    android_logger::init_once(
-        android_logger::Config::default()
-            .with_max_level(constants::MAX_LOG_LEVEL)
-            .with_tag(tag),
-    );
-}
 
 fn start() {
     let args: Vec<String> = std::env::args().collect();
@@ -22,24 +17,24 @@ fn start() {
         companion::entry(fd);
         return;
     } else if args.len() == 2 && args[1] == "version" {
-        println!("Zygisk Next daemon {}", ZKSU_VERSION);
+        println!("Akar Zygisk daemon {}", ZKSU_VERSION);
         return;
     } else if args.len() == 2 && args[1] == "root" {
         root_impl::setup();
-        println!("root impl: {:?}", root_impl::get_impl());
+        println!("root impl: {}", root_impl::describe());
         return;
     }
 
     utils::switch_mount_namespace(1).expect("switch mnt ns");
     root_impl::setup();
-    log::info!("current root impl: {:?}", root_impl::get_impl());
+    log::info!("current root impl: {}", root_impl::describe());
     zygiskd::main().expect("zygiskd main");
 }
 
 fn main() {
     let process = std::env::args().next().unwrap();
     let nice_name = process.split('/').last().unwrap();
-    init_android_logger(nice_name);
+    logfile::init(nice_name);
 
     start();
 }

@@ -1,49 +1,66 @@
 mod kernelsu;
 mod magisk;
 
-#[derive(Debug)]
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootImpl {
     None,
     TooOld,
-    Abnormal,
     Multiple,
     KernelSU,
     Magisk,
 }
 
-static mut ROOT_IMPL: RootImpl = RootImpl::None;
+static ROOT_IMPL: OnceLock<RootImpl> = OnceLock::new();
 
-pub fn setup() {
+fn detect() -> RootImpl {
     let ksu_version = kernelsu::get_kernel_su();
     let magisk_version = magisk::get_magisk();
 
-    let impl_ = match (ksu_version, magisk_version) {
+    match (ksu_version, magisk_version) {
         (None, None) => RootImpl::None,
         (Some(_), Some(_)) => RootImpl::Multiple,
-        (Some(ksu_version), None) => match ksu_version {
-            kernelsu::Version::Supported => RootImpl::KernelSU,
-            kernelsu::Version::TooOld => RootImpl::TooOld,
-            kernelsu::Version::Abnormal => RootImpl::Abnormal,
-        },
-        (None, Some(magisk_version)) => match magisk_version {
-            magisk::Version::Supported => RootImpl::Magisk,
-            magisk::Version::TooOld => RootImpl::TooOld,
-        },
-    };
-    unsafe {
-        ROOT_IMPL = impl_;
+        (Some(kernelsu::Version::Supported), None) => RootImpl::KernelSU,
+        (Some(kernelsu::Version::TooOld), None) => RootImpl::TooOld,
+        (None, Some(magisk::Version::Supported)) => RootImpl::Magisk,
+        (None, Some(magisk::Version::TooOld)) => RootImpl::TooOld,
     }
 }
 
-pub fn get_impl() -> &'static RootImpl {
-    unsafe { &ROOT_IMPL }
+pub fn setup() {
+    ROOT_IMPL.get_or_init(detect);
 }
+
+pub fn get_impl() -> &'static RootImpl {
+    ROOT_IMPL.get_or_init(detect)
+}
+
+/// One line for the status: which root, its version and how we reach it.
+pub fn describe() -> String {
+    match get_impl() {
+        RootImpl::KernelSU => format!("KernelSU {}", kernelsu::describe()),
+        RootImpl::Magisk => format!("Magisk {}", magisk::describe()),
+        RootImpl::TooOld => {
+            if kernelsu::get_kernel_su().is_some() {
+                format!("KernelSU {} (too old)", kernelsu::describe())
+            } else {
+                format!("Magisk {} (too old)", magisk::describe())
+            }
+        }
+        RootImpl::Multiple => "KernelSU and Magisk both present".to_string(),
+        RootImpl::None => "no supported root found".to_string(),
+    }
+}
+
+// The queries below answer "no" for an unsupported root instead of failing: a daemon that
+// cannot see root must keep serving modules and report the problem, not abort.
 
 pub fn uid_granted_root(uid: i32) -> bool {
     match get_impl() {
         RootImpl::KernelSU => kernelsu::uid_granted_root(uid),
         RootImpl::Magisk => magisk::uid_granted_root(uid),
-        _ => panic!("uid_granted_root: unknown root impl {:?}", get_impl()),
+        _ => false,
     }
 }
 
@@ -51,7 +68,7 @@ pub fn uid_should_umount(uid: i32) -> bool {
     match get_impl() {
         RootImpl::KernelSU => kernelsu::uid_should_umount(uid),
         RootImpl::Magisk => magisk::uid_should_umount(uid),
-        _ => panic!("uid_should_umount: unknown root impl {:?}", get_impl()),
+        _ => false,
     }
 }
 
@@ -59,6 +76,6 @@ pub fn uid_is_manager(uid: i32) -> bool {
     match get_impl() {
         RootImpl::KernelSU => kernelsu::uid_is_manager(uid),
         RootImpl::Magisk => magisk::uid_is_manager(uid),
-        _ => panic!("uid_is_manager: unknown root impl {:?}", get_impl()),
+        _ => false,
     }
 }

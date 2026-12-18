@@ -129,6 +129,16 @@ namespace zygiskd {
         }
     }
 
+    uint32_t GetSettings() {
+        UniqueFd fd = Connect(1);
+        if (fd == -1) {
+            PLOGE("GetSettings");
+            return 0;
+        }
+        socket_utils::write_u8(fd, (uint8_t) SocketAction::GetSettings);
+        return socket_utils::read_u32(fd);
+    }
+
     void SystemServerStarted() {
         UniqueFd fd = Connect(1);
         if (fd == -1) {

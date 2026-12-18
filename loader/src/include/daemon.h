@@ -60,6 +60,12 @@ namespace zygiskd {
         GetModuleDir,
         ZygoteRestart,
         SystemServerStarted,
+        GetSettings,
+    };
+
+    // Settings bits (keep in sync with zygiskd/src/constants.rs SettingFlags).
+    enum SettingFlag : uint32_t {
+        SETTING_ANONYMOUS_MEMORY = 1u << 0,
     };
 
     void Init(const char *path);
@@ -81,4 +87,6 @@ namespace zygiskd {
     void ZygoteRestart();
 
     void SystemServerStarted();
+
+    uint32_t GetSettings();
 }

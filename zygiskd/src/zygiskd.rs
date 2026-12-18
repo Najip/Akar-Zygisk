@@ -1,6 +1,6 @@
 use crate::constants::{DaemonSocketAction, ProcessFlags};
 use crate::utils::{check_unix_socket, LateInit, UnixStreamExt};
-use crate::{constants, lp_select, root_impl, utils};
+use crate::{constants, logfile, lp_select, root_impl, settings, utils, zn};
 use anyhow::{bail, Result};
 use log::{debug, error, info, trace, warn};
 use passfd::FdPassingExt;
@@ -47,30 +47,49 @@ pub fn main() -> Result<()> {
     let arch = get_arch()?;
     debug!("Daemon architecture: {arch}");
     let modules = load_modules(arch)?;
+    let zn_modules = zn::scan(constants::PATH_MODULES_DIR);
+    for m in &zn_modules {
+        info!(
+            "  ZN API module `{}` found (targets: {}{}); the ZN API runtime is not in this build yet",
+            m.name,
+            m.targets.join(" "),
+            if m.companion { ", companion" } else { "" }
+        );
+    }
+    write_report(&modules, &zn_modules);
 
     {
         let mut msg = Vec::<u8>::new();
-        let info = match root_impl::get_impl() {
-            root_impl::RootImpl::KernelSU | root_impl::RootImpl::Magisk => {
-                msg.extend_from_slice(&constants::DAEMON_SET_INFO.to_le_bytes());
-                let module_names: Vec<_> = modules.iter().map(|m| m.name.as_str()).collect();
-                format!(
-                    "Root: {:?},module({}): {}",
-                    root_impl::get_impl(),
-                    modules.len(),
-                    module_names.join(",")
-                )
-            }
-            _ => {
-                msg.extend_from_slice(&constants::DAEMON_SET_ERROR_INFO.to_le_bytes());
-                format!("Invalid root implementation: {:?}", root_impl::get_impl())
-            }
-        };
+        let root_ok = matches!(
+            root_impl::get_impl(),
+            root_impl::RootImpl::KernelSU | root_impl::RootImpl::Magisk
+        );
+        let module_names: Vec<_> = modules.iter().map(|m| m.name.as_str()).collect();
+        let mut info = format!(
+            "{}, {} module{}{}{}",
+            root_impl::describe(),
+            modules.len(),
+            if modules.len() == 1 { "" } else { "s" },
+            if module_names.is_empty() { "" } else { ": " },
+            module_names.join(", ")
+        );
+        if !zn_modules.is_empty() {
+            info += &format!(", {} ZN API (not loaded)", zn_modules.len());
+        }
+        if root_ok {
+            msg.extend_from_slice(&constants::DAEMON_SET_INFO.to_le_bytes());
+        } else {
+            // Modules are still served; root-dependent features (grants, unmount list) are off.
+            error!("Root not usable: {}", root_impl::describe());
+            msg.extend_from_slice(&constants::DAEMON_SET_ERROR_INFO.to_le_bytes());
+            info = format!("root problem: {}", info);
+        }
         msg.extend_from_slice(&(info.len() as u32 + 1).to_le_bytes());
         msg.extend_from_slice(info.as_bytes());
         msg.extend_from_slice(&[0u8]);
-        utils::unix_datagram_sendto(&CONTROLLER_SOCKET, msg.as_slice())
-            .expect("failed to send info");
+        if let Err(e) = utils::unix_datagram_sendto(&CONTROLLER_SOCKET, msg.as_slice()) {
+            warn!("Failed to send daemon info to the monitor: {}", e);
+        }
     }
 
     let context = Context { modules };
@@ -109,6 +128,28 @@ pub fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// What this daemon serves, for the WebUI: `/data/adb/akar-zygisk/modules64` (or `32`).
+fn write_report(modules: &[Module], zn_modules: &[zn::ZnModule]) {
+    let mut text = String::new();
+    text += &format!("version={}\n", constants::ZKSU_VERSION);
+    text += &format!("root={}\n", root_impl::describe());
+    text += &format!(
+        "root_ok={}\n",
+        matches!(root_impl::get_impl(), root_impl::RootImpl::KernelSU | root_impl::RootImpl::Magisk) as u8
+    );
+    for m in modules {
+        text += &format!("zygisk={}\n", m.name);
+    }
+    for m in zn_modules {
+        text += &format!("zn={}|{}|{}\n", m.name, m.targets.join(" "), m.companion as u8);
+    }
+    let path = format!("{}{}", constants::MODULES_REPORT_PREFIX, lp_select!("32", "64"));
+    let _ = fs::create_dir_all(constants::DATA_DIR);
+    if let Err(e) = fs::write(&path, text) {
+        warn!("Failed to write {}: {}", path, e);
+    }
 }
 
 fn get_arch() -> Result<&'static str> {
@@ -167,12 +208,16 @@ fn create_library_fd(so_path: &PathBuf) -> Result<OwnedFd> {
     let mut writer = memfd.as_file();
     std::io::copy(&mut reader, &mut writer)?;
 
+    // Seals keep the library from being changed after it is handed out. Some older or
+    // custom kernels refuse them; the library still works without, so only warn.
     let mut seals = memfd::SealsHashSet::new();
     seals.insert(memfd::FileSeal::SealShrink);
     seals.insert(memfd::FileSeal::SealGrow);
     seals.insert(memfd::FileSeal::SealWrite);
     seals.insert(memfd::FileSeal::SealSeal);
-    memfd.add_seals(&seals)?;
+    if let Err(e) = memfd.add_seals(&seals) {
+        warn!("  Could not seal {}: {}", so_path.display(), e);
+    }
 
     Ok(OwnedFd::from(memfd.into_file()))
 }
@@ -237,6 +282,7 @@ fn handle_daemon_action(
             let tag = stream.read_string()?;
             let message = stream.read_string()?;
             utils::log_raw(level as i32, &tag, &message)?;
+            logfile::append_raw(level as i32, &tag, &message);
         },
         DaemonSocketAction::GetProcessFlags => {
             let uid = stream.read_u32()? as i32;
@@ -254,7 +300,8 @@ fn handle_daemon_action(
             match root_impl::get_impl() {
                 root_impl::RootImpl::KernelSU => flags |= ProcessFlags::PROCESS_ROOT_IS_KSU,
                 root_impl::RootImpl::Magisk => flags |= ProcessFlags::PROCESS_ROOT_IS_MAGISK,
-                _ => panic!("wrong root impl: {:?}", root_impl::get_impl()),
+                // No usable root: no root flags, modules still load.
+                _ => {}
             }
             trace!(
                 "Uid {} granted root: {}",
@@ -277,7 +324,10 @@ fn handle_daemon_action(
         }
         DaemonSocketAction::RequestCompanionSocket => {
             let index = stream.read_usize()?;
-            let module = &context.modules[index];
+            let Some(module) = context.modules.get(index) else {
+                stream.write_u8(0)?;
+                bail!("companion request for unknown module index {index}");
+            };
             let mut companion = module.companion.lock().unwrap();
             if let Some(Some(sock)) = companion.as_ref() {
                 if !check_unix_socket(sock, false) {
@@ -321,10 +371,15 @@ fn handle_daemon_action(
         }
         DaemonSocketAction::GetModuleDir => {
             let index = stream.read_usize()?;
-            let module = &context.modules[index];
+            let Some(module) = context.modules.get(index) else {
+                bail!("module dir request for unknown module index {index}");
+            };
             let dir = format!("{}/{}", constants::PATH_MODULES_DIR, module.name);
             let dir = fs::File::open(dir)?;
             stream.send_fd(dir.as_raw_fd())?;
+        }
+        DaemonSocketAction::GetSettings => {
+            stream.write_u32(settings::flags().bits())?;
         }
         _ => {}
     }

@@ -4,6 +4,7 @@ use crate::constants::MIN_MAGISK_VERSION;
 use std::process::{Command, Stdio};
 use log::info;
 use crate::utils::LateInit;
+use std::sync::OnceLock;
 
 const MAGISK_OFFICIAL: &str = "com.topjohnwu.magisk";
 const MAGISK_THIRD_PARTIES: &[(&str, &str)] = &[
@@ -17,6 +18,14 @@ pub enum Version {
 }
 
 static VARIANT: LateInit<&str> = LateInit::new();
+static VERSION_CODE: OnceLock<i32> = OnceLock::new();
+
+/// "28102 (com.topjohnwu.magisk)", for the status line.
+pub fn describe() -> String {
+    let code = VERSION_CODE.get().copied().unwrap_or(0);
+    let variant = if VARIANT.initiated() { *VARIANT } else { MAGISK_OFFICIAL };
+    format!("{} ({})", code, variant)
+}
 
 pub fn get_magisk() -> Option<Version> {
     if !VARIANT.initiated() {
@@ -44,6 +53,7 @@ pub fn get_magisk() -> Option<Version> {
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .and_then(|output| output.trim().parse::<i32>().ok())
         .map(|version| {
+            let _ = VERSION_CODE.set(version);
             if version >= MIN_MAGISK_VERSION {
                 Version::Supported
             } else {

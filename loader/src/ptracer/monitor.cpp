@@ -256,7 +256,7 @@ struct SocketHandler : public EventHandler {
                     break;
                 case SYSTEM_SERVER_STARTED:
                     LOGD("system server started, mounting prop");
-                    if (mount(prop_path.c_str(), "/data/adb/modules/zygisksu/module.prop", nullptr, MS_BIND, nullptr) == -1) {
+                    if (mount(prop_path.c_str(), "/data/adb/modules/akar-zygisk/module.prop", nullptr, MS_BIND, nullptr) == -1) {
                         PLOGE("failed to mount prop");
                     }
                     break;
@@ -293,7 +293,7 @@ static bool ensure_daemon_created(bool is_64bit) {
     auto &status = is_64bit ? status64 : status32;
     if (is_64bit) {
         LOGD("new zygote started, unmounting prop ...");
-        umount2("/data/adb/modules/zygisksu/module.prop", MNT_DETACH);
+        umount2("/data/adb/modules/akar-zygisk/module.prop", MNT_DETACH);
     }
     status.zygote_injected = false;
     if (status.daemon_pid == -1) {
@@ -398,9 +398,9 @@ public:
                     continue;
                 }
 #define CHECK_DAEMON_EXIT(abi) \
-                if (status##abi.supported && pid == status64.daemon_pid) { \
+                if (status##abi.supported && pid == status##abi.daemon_pid) { \
                     auto status_str = parse_status(status); \
-                    LOGW("daemon" #abi "pid %d exited: %s", pid, status_str.c_str()); \
+                    LOGW("daemon" #abi " pid %d exited: %s", pid, status_str.c_str()); \
                     status##abi.daemon_running = false; \
                     if (status##abi.daemon_error_info.empty()) { \
                         status##abi.daemon_error_info = status_str; \
