@@ -114,6 +114,13 @@ namespace zygiskd {
         return socket_utils::recv_fd(fd);
     }
 
+    void BootTrace(const char *msg) {
+        UniqueFd fd = Connect(1);
+        if (fd == -1) return;
+        socket_utils::write_u8(fd, (uint8_t) SocketAction::WriteBootTrace);
+        socket_utils::write_string(fd, msg);
+    }
+
     void ZygoteRestart() {
         UniqueFd fd = Connect(1);
         if (fd == -1) {

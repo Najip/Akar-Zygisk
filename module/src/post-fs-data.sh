@@ -1,6 +1,15 @@
 #!/system/bin/sh
 
 MODDIR=${0%/*}
+
+# Boot trace: truncated here each boot, appended to by the monitor, daemon and injector.
+# Survives a KSU safe-mode boot, so a bootloop is diagnosable on a device with no recovery.
+BT=/data/adb/akar-zygisk/boot-trace.log
+mkdir -p /data/adb/akar-zygisk 2>/dev/null
+: > "$BT" 2>/dev/null
+bt() { echo "[  script] $*" >> "$BT" 2>/dev/null; }
+bt "post-fs-data: start $(date)"
+
 if [ "$ZYGISK_ENABLED" ]; then
   exit 0
 fi
@@ -33,6 +42,7 @@ export TMP_PATH=/data/adb/akar-zygisk-tmp
 rm -rf "$TMP_PATH"
 
 create_sys_perm $TMP_PATH
+bt "post-fs-data: tmp ready ($TMP_PATH)"
 
 if [ -f $MODDIR/lib64/libzygisk.so ];then
   create_sys_perm $TMP_PATH/lib64
@@ -47,4 +57,5 @@ if [ -f $MODDIR/lib/libzygisk.so ];then
 fi
 
 [ "$DEBUG" = true ] && export RUST_BACKTRACE=1
+bt "post-fs-data: launching monitor"
 ./bin/zygisk-ptrace64 monitor &

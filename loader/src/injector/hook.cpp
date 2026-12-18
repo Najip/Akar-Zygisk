@@ -24,6 +24,7 @@
 
 #include "art_method.hpp"
 #include "anon_mem.hpp"
+#include <sys/system_properties.h>
 
 using namespace std;
 
@@ -552,17 +553,33 @@ void ZygiskContext::fork_post() {
 }
 
 /* Zygisksu changed: Load module fds */
+// Report a boot-stage line to the daemon, which persists it to boot-trace.log. Gated on
+// sys.boot_completed so it only runs during boot (the window that matters for a bootloop)
+// and adds no overhead afterwards.
+static void boot_trace(const char *msg) {
+    char v[8] = {0};
+    if (__system_property_get("sys.boot_completed", v) > 0 && v[0] == '1') return;
+    zygiskd::BootTrace(msg);
+}
+
 void ZygiskContext::run_modules_pre() {
     auto ms = zygiskd::ReadModules();
     auto size = ms.size();
+    char tb[160];
+    snprintf(tb, sizeof(tb), "inject[%d] %s: %zu module(s)", getpid(),
+             flags[SERVER_FORK_AND_SPECIALIZE] ? "server" : "app", size);
+    boot_trace(tb);
     for (size_t i = 0; i < size; i++) {
         auto& m = ms[i];
+        snprintf(tb, sizeof(tb), "inject[%d]: load '%s'", getpid(), m.name.c_str());
+        boot_trace(tb);
         if (void* handle = DlopenMem(m.memfd, RTLD_NOW);
             void* entry = handle ? dlsym(handle, "zygisk_module_entry") : nullptr) {
             modules.emplace_back(i, handle, entry);
             register_module_range(entry);
         }
     }
+    boot_trace("inject: all modules loaded, specializing");
 
     for (auto &m : modules) {
         m.onLoad(env);

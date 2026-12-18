@@ -28,6 +28,7 @@ using namespace std::string_view_literals;
 
 static void updateStatus();
 static void writeMachineStatus();
+static void boot_trace(const char *msg);
 
 enum TracingState {
     TRACING = 1,
@@ -575,12 +576,22 @@ static bool prepare_environment() {
     return true;
 }
 
+static void boot_trace(const char *msg) {
+    FILE *f = fopen("/data/adb/akar-zygisk/boot-trace.log", "a");
+    if (f == nullptr) return;
+    fprintf(f, "[ monitor] %s\n", msg);
+    fclose(f);
+}
+
 void init_monitor() {
     LOGI("Akar Zygisk %s", ZKSU_VERSION);
     LOGI("init monitor started");
+    boot_trace("monitor: start");
     if (!prepare_environment()) {
+        boot_trace("monitor: prepare_environment FAILED");
         exit(1);
     }
+    boot_trace("monitor: env ready");
     SocketHandler socketHandler{};
     socketHandler.Init();
     SigChldHandler ptraceHandler{};
@@ -589,6 +600,7 @@ void init_monitor() {
     looper.Init();
     looper.RegisterHandler(socketHandler, EPOLLIN | EPOLLET);
     looper.RegisterHandler(ptraceHandler, EPOLLIN | EPOLLET);
+    boot_trace("monitor: entering loop");
     looper.Loop();
     LOGI("exit");
 }

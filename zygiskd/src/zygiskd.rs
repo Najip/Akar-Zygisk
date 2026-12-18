@@ -33,8 +33,26 @@ static TMP_PATH: LateInit<String> = LateInit::new();
 static CONTROLLER_SOCKET: LateInit<String> = LateInit::new();
 static PATH_CP_NAME: LateInit<String> = LateInit::new();
 
+// Append one boot-stage line to the persistent trace (best-effort). The timestamp is seconds
+// since boot, so the last line before a bootloop shows how far boot got.
+pub fn boot_trace(msg: &str) {
+    use std::io::Write;
+    let up = std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().map(str::to_string))
+        .unwrap_or_else(|| "?".into());
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(constants::BOOT_TRACE_FILE)
+    {
+        let _ = writeln!(f, "[{up:>8}] {msg}");
+    }
+}
+
 pub fn main() -> Result<()> {
     info!("Welcome to Akar Zygisk ({}) !", constants::ZKSU_VERSION);
+    boot_trace("daemon: start");
 
     TMP_PATH.init(std::env::var("TMP_PATH")?);
     CONTROLLER_SOCKET.init(format!("{}/init_monitor", TMP_PATH.deref()));
@@ -47,6 +65,7 @@ pub fn main() -> Result<()> {
     let arch = get_arch()?;
     debug!("Daemon architecture: {arch}");
     let modules = load_modules(arch)?;
+    boot_trace(&format!("daemon: loaded {} modules", modules.len()));
     let zn_modules = zn::scan(constants::PATH_MODULES_DIR);
     for m in &zn_modules {
         info!(
@@ -95,6 +114,7 @@ pub fn main() -> Result<()> {
     let context = Context { modules };
     let context = Arc::new(context);
     let listener = create_daemon_socket()?;
+    boot_trace("daemon: ready, listening");
     for stream in listener.incoming() {
         let mut stream = stream?;
         let context = Arc::clone(&context);
@@ -393,6 +413,10 @@ fn handle_daemon_action(
                 flags.remove(crate::constants::SettingFlags::MODULE_UMOUNT);
             }
             stream.write_u32(flags.bits())?;
+        }
+        DaemonSocketAction::WriteBootTrace => {
+            let msg = stream.read_string()?;
+            boot_trace(&msg);
         }
         _ => {}
     }

@@ -24,6 +24,9 @@ pub const CONFIG_FILE: &str = "/data/adb/akar-zygisk/config";
 pub const LOG_DIR: &str = "/data/adb/akar-zygisk/logs";
 /// Per-daemon module report the WebUI reads (`modules64` / `modules32`).
 pub const MODULES_REPORT_PREFIX: &str = "/data/adb/akar-zygisk/modules";
+/// Boot-stage trace, truncated by post-fs-data.sh each boot. Survives a KSU safe-mode boot,
+/// so a bootloop can be diagnosed on a device with no custom recovery.
+pub const BOOT_TRACE_FILE: &str = "/data/adb/akar-zygisk/boot-trace.log";
 
 pub const ZYGOTE_INJECTED: i32 = lp_select!(5, 4);
 pub const DAEMON_SET_INFO: i32 = lp_select!(7, 6);
@@ -42,6 +45,7 @@ pub enum DaemonSocketAction {
     ZygoteRestart,
     SystemServerStarted,
     GetSettings,
+    WriteBootTrace,
 }
 
 // Zygisk process flags

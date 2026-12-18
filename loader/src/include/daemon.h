@@ -61,6 +61,7 @@ namespace zygiskd {
         ZygoteRestart,
         SystemServerStarted,
         GetSettings,
+        WriteBootTrace,
     };
 
     // Settings bits (keep in sync with zygiskd/src/constants.rs SettingFlags).
@@ -72,6 +73,9 @@ namespace zygiskd {
     void Init(const char *path);
 
     std::string GetTmpPath();
+
+    // Append one line to the persistent boot-trace via the daemon (best-effort).
+    void BootTrace(const char *msg);
 
     bool PingHeartbeat();
 
