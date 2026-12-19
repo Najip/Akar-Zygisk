@@ -12,18 +12,30 @@
 #endif
 #endif
 
+// Release builds are deliberately silent. Nothing is written to logcat (so a
+// detector cannot read our zygisk-core* lines) and no daemon log socket is opened
+// in entry() -- that socket fd was inherited by every forked app and a later log
+// write to it crashed hardened/detection apps (the post-build-26 release
+// regression). Debug builds keep full logging to logcat. The `if (false)` form
+// keeps every log argument type-checked and "used", so stripping the calls can
+// never introduce unused-variable build failures; the call is dead-code-eliminated.
 #ifndef NDEBUG
 #define LOGD(...)  logging::log(ANDROID_LOG_DEBUG, LOG_TAG, __VA_ARGS__)
 #define LOGV(...)  logging::log(ANDROID_LOG_VERBOSE, LOG_TAG, __VA_ARGS__)
-#else
-#define LOGD(...)
-#define LOGV(...)
-#endif
 #define LOGI(...)  logging::log(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGW(...)  logging::log(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...)  logging::log(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #define LOGF(...)  logging::log(ANDROID_LOG_FATAL, LOG_TAG, __VA_ARGS__)
 #define PLOGE(fmt, args...) LOGE(fmt " failed with %d: %s", ##args, errno, strerror(errno))
+#else
+#define LOGD(...)  do {} while (0)
+#define LOGV(...)  do {} while (0)
+#define LOGI(...)  do { if (false) logging::log(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__); } while (0)
+#define LOGW(...)  do { if (false) logging::log(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__); } while (0)
+#define LOGE(...)  do { if (false) logging::log(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__); } while (0)
+#define LOGF(...)  do { if (false) logging::log(ANDROID_LOG_FATAL, LOG_TAG, __VA_ARGS__); } while (0)
+#define PLOGE(fmt, args...) do { if (false) logging::log(ANDROID_LOG_ERROR, LOG_TAG, fmt " failed with %d: %s", ##args, errno, strerror(errno)); } while (0)
+#endif
 
 namespace logging {
     void setfd(int fd);

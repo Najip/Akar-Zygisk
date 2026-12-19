@@ -26,9 +26,10 @@ void entry(void* addr, size_t size) {
         return;
     }
 
-#ifdef NDEBUG
-    logging::setfd(zygiskd::RequestLogcatFd());
-#endif
+    // No daemon log socket in release. It used to be opened here (NDEBUG) and routed
+    // all logging to the daemon, but that fd was inherited by every forked app and a
+    // write to it could crash hardened/detection apps. Release builds now emit no
+    // logs at all (see logging.h), so there is nothing to redirect.
 
     set_zygisk_settings(zygiskd::GetSettings());
 
