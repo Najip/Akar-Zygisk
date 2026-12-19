@@ -7,10 +7,34 @@
 #include "zygisk_next_api.h"
 
 #include <cstdio>
+#include <cstring>
 
 namespace zn {
 
+// The ZN runtime is incomplete: inline hooks, companion and the HYOS runtime are still
+// stubs, and the self-unmap is not yet held off for resident ZN modules. Auto-loading a
+// real ZN module that needs those (e.g. the LSPosed ZN build) makes it run against a
+// half-vtable and crashes apps. So ship the foundation DORMANT: load nothing unless
+// `zn_runtime=1` is set in /data/adb/akar-zygisk/config. Flip it on only once the runtime
+// is complete enough to support the module in question.
+static bool zn_runtime_enabled() {
+    FILE* f = fopen("/data/adb/akar-zygisk/config", "re");
+    if (!f) return false;
+    char line[128];
+    bool on = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "zn_runtime=1", 12) == 0 &&
+            (line[12] == '\0' || line[12] == '\n' || line[12] == '\r')) {
+            on = true;
+            break;
+        }
+    }
+    fclose(f);
+    return on;
+}
+
 void loadAllModules() {
+    if (!zn_runtime_enabled()) return;
     auto mods = zygiskd::ReadZnModules();
     if (mods.empty()) return;
     LOGI("ZN: %zu module lib(s) to load", mods.size());
