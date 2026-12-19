@@ -32,8 +32,14 @@ val defaultCFlags = arrayOf(
     "-Wno-builtin-macro-redefined", "-D__FILE__=__FILE_NAME__"
 )
 
+// No -flto: LTO miscompiles this loader's low-level code. It breaks the self-unmap --
+// it can inline the pthread_attr_setstacksize hook and destroy the musttail->munmap
+// return-slot trick, which runs in app children during specialization -- which crashed
+// apps with detection logic on every release build after 26. The remote loader already
+// opts out of LTO for the same reason (external/CMakeLists.txt). Debug builds use
+// neither -Oz nor -flto and were always fine. -Oz (size) is kept.
 val releaseFlags = arrayOf(
-    "-Oz", "-flto",
+    "-Oz",
     "-Wno-unused", "-Wno-unused-parameter",
     "-fvisibility=hidden", "-fvisibility-inlines-hidden",
     "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
