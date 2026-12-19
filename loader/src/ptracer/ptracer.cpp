@@ -157,12 +157,23 @@ bool trace_zygote(int pid) {
             WAIT_OR_DIE
             if (STOPPED_WITH(SIGCONT, 0)) {
                 LOGD("received SIGCONT");
-                // Release zygote cleanly, exactly as build 26 did. An earlier attempt here resumed
-                // zygote into one syscall-stop (PTRACE_SYSCALL + wait) to zero its ptrace_message and
-                // beat GETEVENTMSG probes; it never defeated the detector and the extra stop/altered
-                // detach destabilised forked apps, so it was reverted. GETEVENTMSG is handled the
-                // structural way instead (the LKM/TapAkar path, which uses no ptrace at all).
-                ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
+                // Scrub zygote's leftover PTRACE_EVENT_FORK message before releasing it. Otherwise
+                // zygote's ptrace_message (its own pid) is inherited by every forked app, and a
+                // ptrace-Zygisk detector can fork a child, PTRACE_ATTACH its parent and read that pid
+                // back with PTRACE_GETEVENTMSG (ReZygisk issue #171). Resuming zygote into one
+                // syscall-stop resets ptrace_message to 0, so apps forked afterwards carry nothing.
+                //
+                // First tried in build 31 under -flto, which miscompiled the loader (and this
+                // ptracer) and crashed apps -- the crash was the LTO, not this scrub, and the
+                // miscompile is also why the detector stayed red. Release now builds without -flto
+                // (build 34), so this is retried on a clean build.
+                if (ptrace(PTRACE_SYSCALL, pid, 0, SIGCONT) != -1) {
+                    WAIT_OR_DIE
+                    ptrace(PTRACE_DETACH, pid, 0, 0);
+                } else {
+                    PLOGE("syscall-stop to scrub event message");
+                    ptrace(PTRACE_DETACH, pid, 0, SIGCONT);
+                }
             }
         } else {
             LOGE("unknown state %s, not SIGTRAP + EVENT_STOP", parse_status(status).c_str());
