@@ -27,6 +27,7 @@ struct Module {
 
 struct Context {
     modules: Vec<Module>,
+    zn_modules: Vec<zn::ZnModule>,
 }
 
 static TMP_PATH: LateInit<String> = LateInit::new();
@@ -69,10 +70,11 @@ pub fn main() -> Result<()> {
     let zn_modules = zn::scan(constants::PATH_MODULES_DIR);
     for m in &zn_modules {
         info!(
-            "  ZN API module `{}` found (targets: {}{}); the ZN API runtime is not in this build yet",
+            "  ZN API module `{}` found (targets: {}{}; {} zygote lib(s))",
             m.name,
             m.targets.join(" "),
-            if m.companion { ", companion" } else { "" }
+            if m.companion { ", companion" } else { "" },
+            m.zygote_libs.len()
         );
     }
     write_report(&modules, &zn_modules);
@@ -93,7 +95,7 @@ pub fn main() -> Result<()> {
             module_names.join(", ")
         );
         if !zn_modules.is_empty() {
-            info += &format!(", {} ZN API (not loaded)", zn_modules.len());
+            info += &format!(", {} ZN API", zn_modules.len());
         }
         if root_ok {
             msg.extend_from_slice(&constants::DAEMON_SET_INFO.to_le_bytes());
@@ -111,7 +113,7 @@ pub fn main() -> Result<()> {
         }
     }
 
-    let context = Context { modules };
+    let context = Context { modules, zn_modules };
     let context = Arc::new(context);
     let listener = create_daemon_socket()?;
     boot_trace("daemon: ready, listening");
@@ -348,6 +350,25 @@ fn handle_daemon_action(
             for module in context.modules.iter() {
                 stream.write_string(&module.name)?;
                 stream.send_fd(module.lib_fd.as_raw_fd())?;
+            }
+        }
+        DaemonSocketAction::ReadZnModules => {
+            // Open every zygote-target ZN module library and hand its fd to the loader,
+            // mirroring ReadModules. The injector loads it with CSOLoader via /proc/self/fd.
+            let mut items: Vec<(&str, fs::File, bool)> = Vec::new();
+            for m in context.zn_modules.iter() {
+                for lib in m.zygote_libs.iter() {
+                    match fs::File::open(lib) {
+                        Ok(f) => items.push((m.name.as_str(), f, m.companion)),
+                        Err(e) => warn!("ZN: cannot open lib {} for `{}`: {}", lib, m.name, e),
+                    }
+                }
+            }
+            stream.write_usize(items.len())?;
+            for (name, file, companion) in &items {
+                stream.write_string(name)?;
+                stream.send_fd(file.as_raw_fd())?;
+                stream.write_u8(*companion as u8)?;
             }
         }
         DaemonSocketAction::RequestCompanionSocket => {

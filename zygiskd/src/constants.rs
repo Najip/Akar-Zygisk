@@ -46,6 +46,7 @@ pub enum DaemonSocketAction {
     SystemServerStarted,
     GetSettings,
     WriteBootTrace,
+    ReadZnModules,
 }
 
 // Zygisk process flags

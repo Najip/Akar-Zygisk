@@ -87,6 +87,24 @@ namespace zygiskd {
         return modules;
     }
 
+    std::vector<ZnModule> ReadZnModules() {
+        std::vector<ZnModule> modules;
+        UniqueFd fd = Connect(1);
+        if (fd == -1) {
+            PLOGE("ReadZnModules");
+            return modules;
+        }
+        socket_utils::write_u8(fd, (uint8_t) SocketAction::ReadZnModules);
+        size_t len = socket_utils::read_usize(fd);
+        for (size_t i = 0; i < len; i++) {
+            std::string name = socket_utils::read_string(fd);
+            int module_fd = socket_utils::recv_fd(fd);
+            uint8_t companion = socket_utils::read_u8(fd);
+            modules.emplace_back(name, module_fd, companion != 0);
+        }
+        return modules;
+    }
+
     int ConnectCompanion(size_t index) {
         int fd = Connect(1);
         if (fd == -1) {

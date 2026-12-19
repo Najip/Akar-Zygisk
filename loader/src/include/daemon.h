@@ -51,6 +51,17 @@ namespace zygiskd {
         inline explicit Module(std::string name, int memfd) : name(name), memfd(memfd) {}
     };
 
+    // A ZN (Zygisk Next) API module library handed over by the daemon: its fd (loaded
+    // like a standard module) plus whether it declared a companion.
+    struct ZnModule {
+        std::string name;
+        UniqueFd memfd;
+        bool companion;
+
+        inline ZnModule(std::string name, int memfd, bool companion)
+            : name(name), memfd(memfd), companion(companion) {}
+    };
+
     enum class SocketAction {
         PingHeartBeat,
         RequestLogcatFd,
@@ -62,6 +73,7 @@ namespace zygiskd {
         SystemServerStarted,
         GetSettings,
         WriteBootTrace,
+        ReadZnModules,
     };
 
     // Settings bits (keep in sync with zygiskd/src/constants.rs SettingFlags).
@@ -82,6 +94,8 @@ namespace zygiskd {
     int RequestLogcatFd();
 
     std::vector<Module> ReadModules();
+
+    std::vector<ZnModule> ReadZnModules();
 
     uint32_t GetProcessFlags(uid_t uid);
 

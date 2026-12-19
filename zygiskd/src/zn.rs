@@ -20,23 +20,37 @@ pub struct ZnModule {
     pub name: String,
     pub targets: Vec<String>,
     pub companion: bool,
+    /// Absolute paths of this module's libraries whose target is zygote / zygote64.
+    pub zygote_libs: Vec<String>,
 }
 
-fn parse(text: &str) -> (Vec<String>, bool) {
+fn parse(text: &str, module_dir: &Path) -> (Vec<String>, bool, Vec<String>) {
     let mut targets = Vec::new();
     let mut companion = false;
+    let mut zygote_libs = Vec::new();
     for raw in text.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         let tokens: Vec<&str> = line.split_whitespace().collect();
         if tokens.len() < 2 {
             continue;
         }
-        targets.push(tokens[0].to_string());
+        let target = tokens[0];
+        let lib = tokens[tokens.len() - 1];
+        targets.push(target.to_string());
         if tokens[1..tokens.len() - 1].contains(&"companion") {
             companion = true;
         }
+        // Library path is relative to the module folder unless it starts with '/'.
+        if target == "zygote" || target == "zygote64" {
+            let abs = if lib.starts_with('/') {
+                std::path::PathBuf::from(lib)
+            } else {
+                module_dir.join(lib)
+            };
+            zygote_libs.push(abs.to_string_lossy().into_owned());
+        }
     }
-    (targets, companion)
+    (targets, companion, zygote_libs)
 }
 
 /// Enabled modules (no `disable` / `remove` marker) that ship a `zn_modules.txt`.
@@ -52,9 +66,9 @@ pub fn scan(modules_dir: &str) -> Vec<ZnModule> {
             continue;
         }
         if let Ok(text) = fs::read_to_string(path.join("zn_modules.txt")) {
-            let (targets, companion) = parse(&text);
+            let (targets, companion, zygote_libs) = parse(&text, &path);
             if !targets.is_empty() {
-                found.push(ZnModule { name, targets, companion });
+                found.push(ZnModule { name, targets, companion, zygote_libs });
             }
         }
     }

@@ -3,6 +3,7 @@
 #include "logging.h"
 #include "zygisk.hpp"
 #include "module.hpp"
+#include "zn_loader.hpp"
 
 using namespace std;
 
@@ -35,4 +36,9 @@ void entry(void* addr, size_t size) {
 
     LOGI("Start hooking");
     hook_functions();
+
+    // Load ZN (Zygisk Next) API modules that target zygote, once, here in zygote.
+    // They stay resident and are inherited by forked apps. Non-zygote and HYOS
+    // targets come in later milestones.
+    zn::loadAllModules();
 }
